@@ -3,5 +3,17 @@ name = "serl-sprl"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.9"
-dependencies = []
+requires-python = ">=3.10"
+dependencies = [
+    "cvxpy>=1.7.2",
+    "pydantic>=2.11.9",
+    "pygame>=2.6.1",
+    "rich>=14.1.0",
+    "ruamel-yaml>=0.18.15",
+    "scipy>=1.15.3",
+    "stable-baselines3>=2.7.0",
+    "tensorboard>=2.20.0",
+    "torch>=2.8.0",
+    "tqdm>=4.67.1",
+    "wandb>=0.21.4",
+]
