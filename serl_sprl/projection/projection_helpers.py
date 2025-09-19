@@ -47,3 +47,18 @@ def create_problem(G_u, c_u, c_w, G_w_hat, G_omega, c_omega, A_hat, B_hat, u_eq,
     # Return the problem, the variable of interest and the parameters (notice that we're not solving anything in this
     # function, only building the basis of the solving procedure)
     return prob, u_rl, x_k, u
+
+
+def create_problem_safe_action_set(c_omega, G_omega):
+    u_rl = cp.Parameter(c_omega.shape[0])
+    u = cp.Variable(c_omega.shape[0])
+    beta = cp.Variable(G_omega.shape[1])
+    G_safe = cp.Parameter(G_omega.shape)
+    c_safe = cp.Parameter(c_omega.shape[0])
+
+    constraints = [u == c_safe + G_safe @ beta, cp.norm(beta, "inf") <= 1]
+
+    objective = cp.Minimize(cp.square(cp.norm(u - u_rl, 2)))
+
+    prob = cp.Problem(objective, constraints)
+    return prob, u_rl, c_safe, G_safe, u

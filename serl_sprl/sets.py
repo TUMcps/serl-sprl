@@ -378,3 +378,13 @@ class Zonotope:
         size_constraint = cp.norm(cp.hstack([mapping, cp.reshape(weights, (-1, 1), "C")]), "inf") <= 1
 
         return [shape_constraint, pos_constraint, size_constraint]
+
+
+def zonotope_contains(zonotope: Zonotope, point: np.ndarray) -> bool:
+    """
+    Check if a point is inside the zonotope.
+    """
+    z = zonotope.copy()
+    p = point - z.c
+    z.c = np.zeros_like(z.c)
+    return z.zonotope_norm(p) <= 1

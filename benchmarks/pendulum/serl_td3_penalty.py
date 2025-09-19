@@ -17,6 +17,7 @@ def main(penalty_factor: float):
         from gymnasium.envs.registration import register
 
         register(id=env_config.id, entry_point="serl_sprl.envs.pendulum:SimplePendulumEnv")
+
     algorithm_config = TD3Config(
         hyperparams=TD3Hyperparameters(
             learning_rate=0.004903576673457052,

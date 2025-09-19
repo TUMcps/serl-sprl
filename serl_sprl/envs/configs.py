@@ -1,9 +1,7 @@
-from typing import Callable
+from typing import Any, Callable, Optional
 
 import numpy as np
 from pydantic import BaseModel as PydanticBaseModel
-
-from serl_sprl.envs.safe_region import ControlInvariantSetZonotope
 
 
 class BaseModel(PydanticBaseModel):
@@ -15,11 +13,12 @@ class BaseEnvConfig(BaseModel):
     id: str
     max_rollout_steps: int
     dtype: type = np.float32
-    render_mode: str | None = None
-    safe_region: ControlInvariantSetZonotope = None
+    render_mode: Optional[str] = None
+    safe_region: Optional[Any] = None
 
 
 class BaseProjectionConfig(BaseModel):
     scale_actions: bool = True
-    safe_control_fn: Callable = None
+    safe_control_fn: Optional[Callable] = None
+    safe_set_calculator: Optional[Any] = None
     penalty_factor: float = 0.0

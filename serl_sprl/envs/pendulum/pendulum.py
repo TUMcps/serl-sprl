@@ -110,7 +110,7 @@ class SimplePendulumEnv(gym.Env):
             self.state = self.start_state
         obs_info = self._get_info()
         self._collision = False
-        return self._get_obs(), obs_info
+        return self.get_obs(), obs_info
 
     def step(self, action: np.ndarray) -> Tuple[np.ndarray, float, bool, bool, Dict]:
         self._collision = False
@@ -126,7 +126,7 @@ class SimplePendulumEnv(gym.Env):
         reward = self._get_reward(*self.state, torque=action)
         done = False
         truncated = False
-        return self._get_obs(), reward, done, truncated, self._get_info()
+        return self.get_obs(), reward, done, truncated, self._get_info()
 
     def collision_check_fn(self):
         if self._safe_region is not None:
@@ -143,7 +143,7 @@ class SimplePendulumEnv(gym.Env):
             "input_change": self._input_change,
         }
 
-    def _get_obs(self):
+    def get_obs(self):
         theta, thdot = self.state
         # return np.array([np.cos(theta), np.sin(theta), thdot], dtype=np.float32)
         return self.state.copy()

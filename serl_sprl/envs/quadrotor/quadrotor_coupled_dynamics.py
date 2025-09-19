@@ -255,7 +255,7 @@ class Quad2dCoupledEnv(gym.Env):
         self._last_action = None
         self._input_change = None
 
-    def _get_obs(self) -> np.ndarray:
+    def get_obs(self) -> np.ndarray:
         """Get the observation, which is the agent location."""
         return self.state
 
@@ -320,7 +320,7 @@ class Quad2dCoupledEnv(gym.Env):
         else:
             self.state = self.start_state
 
-        observation = self._get_obs()
+        observation = self.get_obs()
 
         if self.render_mode == "human":
             self._render_frame()
@@ -362,7 +362,7 @@ class Quad2dCoupledEnv(gym.Env):
             self._collision_counter += 1
         # Discrete Dynamics
         self.state = self.dynamics_fn(action, w)
-        observation = self._get_obs()
+        observation = self.get_obs()
         goal_reached = self._get_goal_reached()
         self._goal_reached_counter += int(goal_reached)
         info = self._get_info()

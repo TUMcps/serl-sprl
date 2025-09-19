@@ -5,6 +5,7 @@ from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv
 
 from serl_sprl.envs.configs import BaseEnvConfig
+from serl_sprl.projection.base import ProjectionFactory
 from serl_sprl.projection.projection_wrappers import (
     ActionProjectionWrapper,
     InformerWrapper,
@@ -56,7 +57,7 @@ class BaseCreator:
                 current_wrapper_kwargs["u_space_zono"] = u_space_zono
 
                 # wrap environment if needed
-                env = self._wrap_env(env, current_wrapper_kwargs)
+                env = self._wrap_env(env, current_wrapper_kwargs, env_config)
                 # add monitor wrapper for logging
                 env = Monitor(env, None)
                 return env
@@ -65,12 +66,12 @@ class BaseCreator:
 
         return DummyVecEnv([make_env(i) for i in range(num_envs)])
 
-    def _wrap_env(self, env: gym.Env) -> gym.Env:
+    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict, env_config: BaseEnvConfig) -> gym.Env:
         raise NotImplementedError
 
 
 class BaselineCreator(BaseCreator):
-    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict = None) -> gym.Env:
+    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict = None, env_config: BaseEnvConfig = None) -> gym.Env:
         # Create baseline environment without safeguarding
         alter_action_space = (
             gym.spaces.Box(
@@ -93,7 +94,7 @@ class BaselineCreator(BaseCreator):
 
 
 class SERLEnvCreator(BaseCreator):
-    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict = None) -> gym.Env:
+    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict = None, env_config: BaseEnvConfig = None) -> gym.Env:
         # Create SERL environment without any improvement strategy
         alter_action_space = (
             gym.spaces.Box(
@@ -104,6 +105,7 @@ class SERLEnvCreator(BaseCreator):
         )
         env = ActionProjectionWrapper(
             env,
+            safeguard_factory=ProjectionFactory(projection_config=wrapper_kwargs, env_config=env_config),
             admissible_input_set=wrapper_kwargs.get("u_space_zono"),
             noise_set=wrapper_kwargs.get("noise_set_zonotope").map(getattr(env, "E_d")),
             safe_control_fn=wrapper_kwargs.get("safe_control_fn", None),
@@ -115,11 +117,13 @@ class SERLEnvCreator(BaseCreator):
                 inv_transform_action_space_fn if wrapper_kwargs and wrapper_kwargs.get("scale_actions") else None
             ),
         )
+        # ToDo: This is ugly
+        env.set_safeguard(env.safeguard_factory.get_safeguard(env))
         return env
 
 
 class SERLPenaltyEnvCreator(BaseCreator):
-    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict = None) -> gym.Env:
+    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict = None, env_config: BaseEnvConfig = None) -> gym.Env:
         # Create SERL environment with penalty improvement strategy
         alter_action_space = (
             gym.spaces.Box(
@@ -130,6 +134,7 @@ class SERLPenaltyEnvCreator(BaseCreator):
         )
         env = ActionProjectionWrapper(
             env,
+            safeguard_factory=ProjectionFactory(projection_config=wrapper_kwargs, env_config=env_config),
             admissible_input_set=wrapper_kwargs.get("u_space_zono"),
             noise_set=wrapper_kwargs.get("noise_set_zonotope").map(getattr(env.unwrapped, "E_d")),
             safe_control_fn=wrapper_kwargs.get("safe_control_fn", None),
@@ -142,6 +147,8 @@ class SERLPenaltyEnvCreator(BaseCreator):
                 inv_transform_action_space_fn if wrapper_kwargs and wrapper_kwargs.get("scale_actions") else None
             ),
         )
+        # ToDo: This is ugly
+        env.set_safeguard(env.safeguard_factory.get_safeguard(env))
         return env
 
 
