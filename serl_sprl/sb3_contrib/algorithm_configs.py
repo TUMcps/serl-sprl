@@ -1,6 +1,6 @@
 from stable_baselines3.a2c import A2C
 from stable_baselines3.common.base_class import BaseAlgorithm
-from stable_baselines3.common.noise import NormalActionNoise
+from stable_baselines3.common.noise import ActionNoise
 from stable_baselines3.td3 import TD3
 
 from serl_sprl.envs.configs import BaseModel
@@ -8,7 +8,7 @@ from serl_sprl.envs.configs import BaseModel
 
 class TD3Hyperparameters(BaseModel):
     learning_rate: float
-    action_noise: NormalActionNoise
+    action_noise: ActionNoise
     batch_size: int
     gamma: float
     buffer_size: int = 100000

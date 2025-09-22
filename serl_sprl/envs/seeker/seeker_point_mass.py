@@ -6,7 +6,7 @@ import pygame
 from continuoussets import Interval, Zonotope
 from stable_baselines3.common.vec_env import DummyVecEnv
 
-from serl_sprl.envs.configs import BaseEnvConfig
+from serl_sprl.envs.configs import BaseEnvConfig, BaseProjectionConfig
 from serl_sprl.envs.seeker.input_set_calculator.base import RelevantInputSetCalculator
 from serl_sprl.envs.seeker.input_set_calculator.definitions import ZonoOptimizationMode
 from serl_sprl.envs.seeker.input_set_calculator.seeker_point_mass import SeekerSafeInputSetCalculatorPointMass
@@ -57,7 +57,7 @@ class SeekerEnvConfig(BaseEnvConfig):
     dt: float = 1.0
 
 
-class SeekerProjConfig(BaseEnvConfig):
+class SeekerProjConfig(BaseProjectionConfig):
     safe_set_calculator: RelevantInputSetCalculator = SeekerSafeInputSetCalculatorPointMass(
         template_set=Zonotope(
             G=np.eye(2, dtype=np.float32),
@@ -86,6 +86,7 @@ class SeekerEnvPointMass(SeekerEnvAdvanced):
         goal_reward: float = 100.0,
         done_on_collision: bool = False,
         done_on_goal: bool = True,
+        dtype: type = np.float32,
         dt: float = 1.0,
     ):
         super().__init__(
@@ -101,6 +102,7 @@ class SeekerEnvPointMass(SeekerEnvAdvanced):
             goal_reward,
             done_on_collision,
             done_on_goal,
+            dtype,
             dt,
         )
 

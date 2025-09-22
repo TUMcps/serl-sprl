@@ -45,6 +45,7 @@ class SeekerEnvAdvanced(gym.Env):
         self.dim = dim
         self._dtype = dtype
         self.dt = dt
+        self.state = None
         self._num_obstacles = num_obstacles
         self.randomize = randomize_env
         self.remaining_retries = self._random_retries

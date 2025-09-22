@@ -4,7 +4,7 @@ from typing import Any
 import cvxpy as cp
 import numpy as np
 import pygame
-from continuoussets import HPolyhedron, Interval, Zonotope
+from continuoussets import Interval, Zonotope
 
 from serl_sprl.envs.seeker.geometry_utils import circle_contains_point
 from serl_sprl.envs.seeker.input_set_calculator.definitions import Set, ZonoOptimizationMode
@@ -82,7 +82,7 @@ class SeekerSafeInputSetCalculatorPointMass(SeekerSafeInputSetCalculator):
         tU = self.template_set
 
         n_U = self.dim
-        nG_U = self.template_set.number_generators()
+        nG_U = self.template_set.G.shape[1]
 
         c_U = cp.Variable(n_U)
         G_U = cp.Variable((n_U, nG_U))
@@ -136,54 +136,6 @@ class SeekerSafeInputSetCalculatorPointMass(SeekerSafeInputSetCalculator):
         self._current_safe_input_set = result
 
         return result
-
-    def _compute_as_polyhedron(self, observation: np.ndarray, info: dict[str, Any]) -> HPolyhedron:
-        # From SeekerEnvAdvanced _get_obs
-        agent_position, agent_velocity, _, obstacle_position, obstacle_radius = self._get_attributes_from_obs(
-            observation
-        )
-
-        boundary_size = info["boundary_size"]
-        action_range = info["action_range"]
-
-        b = []
-        A = []
-
-        # action range constraints
-        b += [action_range] * (2 * self.dim)
-        A += [[-1.0 if i == j else 0 for j in range(self.dim)] for i in range(self.dim)]
-        A += [[1.0 if i == j else 0 for j in range(self.dim)] for i in range(self.dim)]
-
-        # boundary halfspace constraints
-        for i in range(self.dim):
-            boundary_pos = agent_position.copy()
-            boundary_pos[i] = boundary_size
-            bound_b, bound_A = self._acceleration_constraint(
-                agent_position, agent_velocity, boundary_pos, 0.0, action_range
-            )
-            b += [bound_b]
-            A += [bound_A]
-
-            boundary_pos[i] = -boundary_size
-            bound_b, bound_A = self._acceleration_constraint(
-                agent_position, agent_velocity, boundary_pos, 0.0, action_range
-            )
-            b += [bound_b]
-            A += [bound_A]
-
-        # obstacle constraints
-        for i in range(len(obstacle_position)):
-            obs_b, obs_A = self._acceleration_constraint(
-                agent_position, agent_velocity, obstacle_position[i], obstacle_radius[i], action_range
-            )
-            b += [obs_b]
-            A += [obs_A]
-
-        b = np.concatenate((self.template_set.b.copy(), b))
-        A = np.concatenate((self.template_set.A.copy(), A))
-
-        self._current_safe_input_set = HPolyhedron(b=b, A=A)
-        return self._current_safe_input_set
 
     def _compute_as_interval(self, observation: np.ndarray, info: dict[str, Any]) -> Interval:
         agent_position, agent_velocity, _, obstacle_position, obstacle_radius = self._get_attributes_from_obs(

@@ -1,19 +1,13 @@
 from typing import Callable, Literal
 
 import gymnasium as gym
+import numpy as np
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv
 
 from serl_sprl.envs.configs import BaseEnvConfig
 from serl_sprl.projection.base import ProjectionFactory
-from serl_sprl.projection.projection_wrappers import (
-    ActionProjectionWrapper,
-    InformerWrapper,
-    SPRLEnvCreator,
-    SPRLPenaltyCriticEnvCreator,
-    SPRLPslEnvCreator,
-    np,
-)
+from serl_sprl.projection.projection_wrappers import ActionProjectionWrapper, InformerWrapper
 from serl_sprl.sets import Zonotope
 
 
@@ -48,9 +42,12 @@ class BaseCreator:
                     (env.unwrapped.action_space.high - env.unwrapped.action_space.low) / 2
                 ).T
                 u_space_zono = Zonotope(G=np.eye(u_eq.shape[0]) * allowable_input_set_factors, c=u_eq.reshape((-1, 1)))
-                noise_set_zonotope = Zonotope(
-                    G=env_config.w * np.eye(u_eq.shape[0]).T, c=np.zeros(u_eq.shape).reshape((-1, 1))
-                )
+                if hasattr(env_config, "w"):
+                    noise_set_zonotope = Zonotope(
+                        G=env_config.w * np.eye(u_eq.shape[0]).T, c=np.zeros(u_eq.shape).reshape((-1, 1))
+                    )
+                else:
+                    noise_set_zonotope = None
 
                 current_wrapper_kwargs = wrapper_kwargs.copy() if wrapper_kwargs is not None else {}
                 current_wrapper_kwargs["noise_set_zonotope"] = noise_set_zonotope
@@ -136,7 +133,6 @@ class SERLPenaltyEnvCreator(BaseCreator):
             env,
             safeguard_factory=ProjectionFactory(projection_config=wrapper_kwargs, env_config=env_config),
             admissible_input_set=wrapper_kwargs.get("u_space_zono"),
-            noise_set=wrapper_kwargs.get("noise_set_zonotope").map(getattr(env.unwrapped, "E_d")),
             safe_control_fn=wrapper_kwargs.get("safe_control_fn", None),
             alter_action_space=alter_action_space,
             penalty_factor=wrapper_kwargs.get("penalty_factor", 0.0),  # Only difference to SERLEnvCreator

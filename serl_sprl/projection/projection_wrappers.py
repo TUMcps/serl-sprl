@@ -60,7 +60,6 @@ class ActionProjectionWrapper(gym.Wrapper):
         admissible_input_set,
         safeguard_factory: ProjectionFactory,
         penalty_factor: float = 0.0,
-        noise_set=None,
         safe_control_fn=None,
         alter_action_space=None,
         transform_action_space_fn=None,
@@ -71,7 +70,6 @@ class ActionProjectionWrapper(gym.Wrapper):
         self.safeguard_factory = safeguard_factory
         self.safeguard = None
         self._safe_control_fn = fetch_fn(self.env, safe_control_fn)
-        self._noise_set = noise_set
         self._input_set = admissible_input_set
 
         if alter_action_space is not None:

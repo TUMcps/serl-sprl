@@ -1,7 +1,7 @@
 from enum import Enum, auto
 from typing import Any, Callable, Union
 
-from continuoussets import HPolyhedron, Interval, Zonotope
+from continuoussets import Interval, Zonotope
 from continuoussets.convexsets.convexset import ConvexSet
 from gymnasium.core import ObsType
 
@@ -14,7 +14,7 @@ class ConvexSet(Enum):
     Interval = 3
 
 
-Set = Union[ConvexSet, Zonotope, HPolyhedron, Interval]
+Set = Union[ConvexSet, Zonotope, Interval]
 
 
 class ZonoOptimizationMode(int, Enum):

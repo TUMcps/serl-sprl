@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from itertools import combinations
 from typing import Union
 
@@ -384,7 +385,7 @@ def zonotope_contains(zonotope: Zonotope, point: np.ndarray) -> bool:
     """
     Check if a point is inside the zonotope.
     """
-    z = zonotope.copy()
+    z = deepcopy(zonotope)
     p = point - z.c
     z.c = np.zeros_like(z.c)
     return z.zonotope_norm(p) <= 1

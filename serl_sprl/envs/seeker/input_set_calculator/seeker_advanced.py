@@ -6,7 +6,7 @@ import cvxpy as cp
 import numpy as np
 import pygame
 from continuoussets import Interval
-from continuoussets.convexsets import HPolyhedron, Zonotope
+from continuoussets.convexsets import Zonotope
 
 from serl_sprl.envs.seeker.geometry_utils import circle_contains_point, order_vertices_clockwise
 from serl_sprl.envs.seeker.input_set_calculator.base import RelevantInputSetCalculator, SafeInputCalculator
@@ -193,38 +193,6 @@ class SeekerSafeInputSetCalculator(RelevantInputSetCalculator, SafeInputCalculat
 
         return result
 
-    def _compute_as_polyhedron(self, observation: np.ndarray, info: dict[str, Any]) -> HPolyhedron:
-        # From SeekerEnv _get_obs
-        agent_position, _, obstacle_position, obstacle_radius = self._get_attributes_from_obs(observation)
-        boundary_size = info["boundary_size"]
-        action_range = info["action_range"]
-
-        b = []
-        A = []
-
-        # boundary halfspace constraints
-        b += [boundary_size + agent_position[i] - self.max_noise_single_dim for i in range(self.dim)]
-        b += [boundary_size - agent_position[i] - self.max_noise_single_dim for i in range(self.dim)]
-        A += [[-1.0 if i == j else 0 for j in range(self.dim)] for i in range(self.dim)]
-        A += [[1.0 if i == j else 0 for j in range(self.dim)] for i in range(self.dim)]
-
-        # action space constraints
-        b += [action_range] * (2 * self.dim)
-        A += [[-1.0 if i == j else 0 for j in range(self.dim)] for i in range(self.dim)]
-        A += [[1.0 if i == j else 0 for j in range(self.dim)] for i in range(self.dim)]
-
-        # obstacle constraints
-        for i in range(len(obstacle_position)):
-            b_obs, A_obs = self._halfspace_constraint(agent_position, obstacle_position[i], obstacle_radius[i])
-            b += [b_obs]
-            A += [A_obs]
-
-        b = np.concatenate((self.template_set.b.copy(), b))
-        A = np.concatenate((self.template_set.A.copy(), A))
-
-        self._current_safe_input_set = HPolyhedron(b=b, A=A)
-        return self._current_safe_input_set
-
     def _compute_as_interval(self, observation: np.ndarray, info: dict[str, Any]) -> Interval:
 
         agent_position, _, obstacle_position, obstacle_radius = self._get_attributes_from_obs(observation)
@@ -268,9 +236,6 @@ class SeekerSafeInputSetCalculator(RelevantInputSetCalculator, SafeInputCalculat
     def compute_input_set(self, observation: np.ndarray, info: dict[str, Any]) -> Set:
         if isinstance(self.template_set, Zonotope):
             return self._compute_as_zonotope(observation, info)
-
-        if isinstance(self.template_set, HPolyhedron):
-            return self._compute_as_polyhedron(observation, info)
 
         if isinstance(self.template_set, Interval):
             return self._compute_as_interval(observation, info)

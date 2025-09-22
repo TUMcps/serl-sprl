@@ -3,13 +3,13 @@ import gymnasium as gym
 import numpy as np
 from continuoussets.convexsets import Zonotope
 
-from serl_sprl.envs.configs import BaseEnvConfig, BaseProjectionConfig
+from serl_sprl.envs.configs import BaseEnvConfig
 from serl_sprl.projection.projection_helpers import create_problem, create_problem_safe_action_set
 from serl_sprl.sets import zonotope_contains
 
 
 class BaseProjectionSafeguard:
-    def __init__(self, projection_config: BaseProjectionConfig, env: gym.Env):
+    def __init__(self, projection_config: dict, env: gym.Env):
         self.projection_config = projection_config
         self.env = env
 
@@ -24,16 +24,17 @@ class BaseProjectionSafeguard:
 
 
 class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
-    def __init__(self, projection_config: BaseProjectionConfig, env: gym.Env):
+    def __init__(self, projection_config: dict, env: gym.Env):
         super().__init__(projection_config, env)
         self._safe_control_fn = env.get_wrapper_attr("_safe_control_fn")
+        self._noise_set = projection_config.get("noise_set_zonotope").map(env.get_wrapper_attr("E_d"))
         # As the solver is parametrized, we create the problem structures and get the path of the changeable variables
         # so we can update them in the future and them resolve the problem faster
         self.prob, self.u_rl_p, self.x_k_p, self.u = create_problem(
             c_u=env.get_wrapper_attr("_input_set").c.flatten(),
             G_u=env.get_wrapper_attr("_input_set").G,
-            c_w=env.get_wrapper_attr("_noise_set").c.flatten(),
-            G_w_hat=env.get_wrapper_attr("_noise_set").G,
+            c_w=self._noise_set.c.flatten(),
+            G_w_hat=self._noise_set.G,
             G_omega=env.get_wrapper_attr("_safe_region").RCI_zonotope.G,
             c_omega=env.get_wrapper_attr("_safe_region").RCI_zonotope.c.flatten(),
             A_hat=env.get_wrapper_attr("A_d"),
@@ -58,8 +59,8 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
         config = dict()
         config["G_u"] = self.env.get_wrapper_attr("_input_set").G
         config["c_u"] = self.env.get_wrapper_attr("_input_set").c.flatten()
-        config["c_w"] = self.env.get_wrapper_attr("_noise_set").c.flatten()
-        config["G_w_hat"] = self.env.get_wrapper_attr("_noise_set").G
+        config["c_w"] = self._noise_set.c.flatten()
+        config["G_w_hat"] = self._noise_set.G
         config["G_omega"] = self.env.get_wrapper_attr("_safe_region").RCI_zonotope.G
         config["c_omega"] = self.env.get_wrapper_attr("_safe_region").RCI_zonotope.c.flatten()
         config["A_hat"] = getattr(self.env.unwrapped, "A_d")
@@ -74,13 +75,13 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
 
 
 class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
-    def __init__(self, projection_config: BaseProjectionConfig, env: gym.Env):
+    def __init__(self, projection_config: dict, env: gym.Env):
         super().__init__(projection_config, env)
         # As the solver is parametrized, we create the problem structures and get the path of the changeable variables
         # so we can update them in the future and them resolve the problem faster
         self.safe_set_calculator = projection_config["safe_set_calculator"]
-        generator_matrix = np.eye(env.action_space.shape[0], dtype=env.get_wrapper_attr("dtype"))
-        center = np.zeros(env.action_space.shape[0], dtype=env.get_wrapper_attr("dtype"))
+        generator_matrix = np.eye(env.action_space.shape[0], dtype=env.get_wrapper_attr("_dtype"))
+        center = np.zeros(env.action_space.shape[0], dtype=env.get_wrapper_attr("_dtype"))
         self.dummy_safe_action_set = Zonotope(G=generator_matrix, c=center)
         self.prob, self.u_rl_p, self.c_safe, self.G_safe, self.u = create_problem_safe_action_set(
             self.dummy_safe_action_set.c, self.dummy_safe_action_set.G
@@ -115,8 +116,8 @@ class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
 
 
 class ProjectionFactory:
-    def __init__(self, projection_config: BaseProjectionConfig, env_config: BaseEnvConfig):
-        if env_config.safe_region is None and projection_config["safe_set_calculator"] is None:
+    def __init__(self, projection_config: dict, env_config: BaseEnvConfig):
+        if not hasattr(env_config, "safe_region") and projection_config["safe_set_calculator"] is None:
             raise ValueError("Either `safe_region` or `safe_set_calculator` must be provided.")
         self.projection_config = projection_config
         self.env_config = env_config
