@@ -4,17 +4,16 @@ import torch.nn as nn
 
 from serl_sprl.benchmarking.base import Experiment
 from serl_sprl.benchmarking.environments import EnvCreatorFactory
-from serl_sprl.envs.configs import BaseProjectionConfig
-from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig
+from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig, SeekerProjConfig
 from serl_sprl.sb3_contrib.algorithm_configs import TD3Config, TD3Hyperparameters
 from serl_sprl.sb3_contrib.noise import LinearNormalActionNoise
 
 
 def main(penalty_factor: float):
-    total_training_timesteps = 100
+    total_training_timesteps = 100000
     noise_steps = total_training_timesteps - 0.1 * total_training_timesteps
     env_config = SeekerEnvConfig(randomize_env=True)
-    proj_config = BaseProjectionConfig()
+    proj_config = SeekerProjConfig()
     proj_config.penalty_factor = penalty_factor
     if not (env_config.id in gym.envs.registry.keys()):
         from gymnasium.envs.registration import register

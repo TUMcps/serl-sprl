@@ -1,17 +1,24 @@
 import cvxpy as cp
 import gymnasium as gym
 import numpy as np
+import torch as th
 from continuoussets.convexsets import Zonotope
 
 from serl_sprl.envs.configs import BaseEnvConfig
-from serl_sprl.projection.projection_helpers import create_problem, create_problem_safe_action_set
+from serl_sprl.projection.projection_helpers import (
+    create_problem,
+    create_problem_safe_action_set,
+    create_proj_layer_scaled,
+)
 from serl_sprl.sets import zonotope_contains
 
 
 class BaseProjectionSafeguard:
-    def __init__(self, projection_config: dict, env: gym.Env):
+    def __init__(self, projection_config: dict, env: gym.Env, device: str = "cpu"):
         self.projection_config = projection_config
         self.env = env
+        self.device = device
+        self.projection_layer_zono = create_proj_layer_scaled(self.get_projection_config())
 
     def is_action_safe(self, state: np.ndarray, action: np.ndarray) -> bool:
         raise NotImplementedError
@@ -24,10 +31,10 @@ class BaseProjectionSafeguard:
 
 
 class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
-    def __init__(self, projection_config: dict, env: gym.Env):
-        super().__init__(projection_config, env)
+    def __init__(self, projection_config: dict, env: gym.Env, device: str = "cpu"):
         self._safe_control_fn = env.get_wrapper_attr("_safe_control_fn")
         self._noise_set = projection_config.get("noise_set_zonotope").map(env.get_wrapper_attr("E_d"))
+        super().__init__(projection_config, env, device=device)
         # As the solver is parametrized, we create the problem structures and get the path of the changeable variables
         # so we can update them in the future and them resolve the problem faster
         self.prob, self.u_rl_p, self.x_k_p, self.u = create_problem(
@@ -55,6 +62,10 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
         safe_action = self.u.value
         return safe_action
 
+    def project_policy_action(self, mean_actions: th.Tensor, state: th.Tensor) -> th.Tensor:
+        # Project the action using the projection layer
+        return self.projection_layer_zono(mean_actions, state)[0]
+
     def get_projection_config(self) -> dict:
         config = dict()
         config["G_u"] = self.env.get_wrapper_attr("_input_set").G
@@ -75,8 +86,8 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
 
 
 class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
-    def __init__(self, projection_config: dict, env: gym.Env):
-        super().__init__(projection_config, env)
+    def __init__(self, projection_config: dict, env: gym.Env, device: str = "cpu"):
+        super().__init__(projection_config, env, device=device)
         # As the solver is parametrized, we create the problem structures and get the path of the changeable variables
         # so we can update them in the future and them resolve the problem faster
         self.safe_set_calculator = projection_config["safe_set_calculator"]
@@ -104,6 +115,19 @@ class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
         safe_action = self.u.value
         return safe_action
 
+    def project_policy_action(self, mean_actions: th.Tensor, state: th.Tensor) -> th.Tensor:
+        # Project the action using the projection layer
+        info = self.env.unwrapped.get_info()
+        obs = self.env.unwrapped.get_obs()
+        safe_action_set = self.safe_set_calculator.compute_input_set(obs, info)
+        c_safe_tensor = th.tensor(safe_action_set.c).flatten()
+        G_safe_tensor = th.tensor(safe_action_set.G)
+
+        safe_mean_actions = self.proj_layer_zono(
+            mean_actions, c_safe_tensor.to(self.device), G_safe_tensor.to(self.device)
+        )[0]
+        return safe_mean_actions
+
     def get_projection_config(self) -> dict:
         config = dict()
         config["G_omega"] = self.dummy_safe_action_set.G
@@ -116,14 +140,15 @@ class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
 
 
 class ProjectionFactory:
-    def __init__(self, projection_config: dict, env_config: BaseEnvConfig):
+    def __init__(self, projection_config: dict, env_config: BaseEnvConfig, device: str = "cpu"):
         if not hasattr(env_config, "safe_region") and projection_config["safe_set_calculator"] is None:
             raise ValueError("Either `safe_region` or `safe_set_calculator` must be provided.")
         self.projection_config = projection_config
         self.env_config = env_config
+        self.device = device
 
     def get_safeguard(self, env: gym.Env) -> BaseProjectionSafeguard:
         if self.projection_config["safe_set_calculator"] is not None:
-            return SafeActionSetProjectionSafeguard(self.projection_config, env=env)
+            return SafeActionSetProjectionSafeguard(self.projection_config, env=env, device=self.device)
         else:
-            return SafeStateSetProjectionSafeguard(self.projection_config, env=env)
+            return SafeStateSetProjectionSafeguard(self.projection_config, env=env, device=self.device)

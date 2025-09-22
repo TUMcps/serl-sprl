@@ -4,6 +4,7 @@ from stable_baselines3.common.noise import ActionNoise
 from stable_baselines3.td3 import TD3
 
 from serl_sprl.envs.configs import BaseModel
+from serl_sprl.sb3_contrib.algorithms.td3.td3diffproj import TD3DiffProj
 
 
 class TD3Hyperparameters(BaseModel):
@@ -22,6 +23,12 @@ class TD3Config(BaseModel):
     policy: str = "MlpPolicy"
     hyperparams: TD3Hyperparameters
     algorithm: BaseAlgorithm = TD3
+
+
+class TD3DiffProjConfig(TD3Config):
+    use_penalty_critic: bool
+    penalty_factor: float = 0.0
+    algorithm: BaseAlgorithm = TD3DiffProj
 
 
 class A2CConfig(BaseModel):

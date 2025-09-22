@@ -37,7 +37,9 @@ class Experiment:
 
         self.env_factory = env_factory
         self.env_creator = self.env_factory.get_env_creator()
-        self.env = self.env_creator.create_env(env_config=env_config, wrapper_kwargs=proj_config, num_envs=1)
+        self.env = self.env_creator.create_env(
+            env_config=env_config, wrapper_kwargs=proj_config, num_envs=1, device=device
+        )
 
         self.tb_log_dir = os.getcwd() + f"/tensorboard/{tag}"
         self.model_dir = os.getcwd() + f"/models/{tag}/"
@@ -56,6 +58,9 @@ class Experiment:
             # Initialize wandb
             wandb.init(project="serl_sprl", sync_tensorboard=True, tags=tags, name="_".join(tags))
             wandb.run.name = f"{wandb.run.name}_seed_{seed}"
+            # If SPRL, we need to pass the safeguard to the policy
+            if getattr(self.env_factory, "approach") == "sprl":
+                self.algorithm_config["policy_kwargs"]["safeguard"] = self.env.envs[0].get_wrapper_attr("safeguard")
             # Set up model
             model = self.algorithm_config.get("algorithm")(
                 seed=seed,
@@ -101,11 +106,11 @@ class Experiment:
 
                 model_path = self.model_dir + str(self.n_runs - (i - 1)) + "/model"
                 model = self.algorithm_config.get("algorithm").load(model_path)
-                model.set_env(env)
-                # ToDo for SPRL: Set env in policy
-                # if getattr(self.env_factory, "approach") == "sprl":
-                #     model.policy.set_env(env)
-                # ToDo for SPRL: activate/deactivate projection accordingly for correct logging
+                if getattr(self.env_factory, "approach") == "sprl":
+                    if deployment_approach == "unsafe":
+                        model.policy.deactivate_projection()
+                    else:
+                        model.policy.activate_projection()
 
                 # set up logger
                 logger = configure_logger(

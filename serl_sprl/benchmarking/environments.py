@@ -31,7 +31,9 @@ class BaseCreator:
     def __init__(self, env_id: str):
         self.env_id = env_id
 
-    def create_env(self, env_config: BaseEnvConfig, wrapper_kwargs: dict = None, num_envs: int = 1) -> gym.Env:
+    def create_env(
+        self, env_config: BaseEnvConfig, wrapper_kwargs: dict = None, num_envs: int = 1, device: str = "cpu"
+    ) -> gym.Env:
         def make_env(rank: int) -> Callable[[], gym.Env]:  # Removed wrapper_kwargs parameter here
             def _init() -> gym.Env:  # Removed wrapper_kwargs parameter here too
                 env = gym.make(self.env_id, **env_config.model_dump(exclude=["id", "max_rollout_steps", "w"]))
@@ -54,7 +56,7 @@ class BaseCreator:
                 current_wrapper_kwargs["u_space_zono"] = u_space_zono
 
                 # wrap environment if needed
-                env = self._wrap_env(env, current_wrapper_kwargs, env_config)
+                env = self._wrap_env(env, current_wrapper_kwargs, env_config, device)
                 # add monitor wrapper for logging
                 env = Monitor(env, None)
                 return env
@@ -63,12 +65,14 @@ class BaseCreator:
 
         return DummyVecEnv([make_env(i) for i in range(num_envs)])
 
-    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict, env_config: BaseEnvConfig) -> gym.Env:
+    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict, env_config: BaseEnvConfig, device: str) -> gym.Env:
         raise NotImplementedError
 
 
 class BaselineCreator(BaseCreator):
-    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict = None, env_config: BaseEnvConfig = None) -> gym.Env:
+    def _wrap_env(
+        self, env: gym.Env, wrapper_kwargs: dict = None, env_config: BaseEnvConfig = None, device: str = "cpu"
+    ) -> gym.Env:
         # Create baseline environment without safeguarding
         alter_action_space = (
             gym.spaces.Box(
@@ -91,7 +95,9 @@ class BaselineCreator(BaseCreator):
 
 
 class SERLEnvCreator(BaseCreator):
-    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict = None, env_config: BaseEnvConfig = None) -> gym.Env:
+    def _wrap_env(
+        self, env: gym.Env, wrapper_kwargs: dict = None, env_config: BaseEnvConfig = None, device: str = "cpu"
+    ) -> gym.Env:
         # Create SERL environment without any improvement strategy
         alter_action_space = (
             gym.spaces.Box(
@@ -102,11 +108,12 @@ class SERLEnvCreator(BaseCreator):
         )
         env = ActionProjectionWrapper(
             env,
-            safeguard_factory=ProjectionFactory(projection_config=wrapper_kwargs, env_config=env_config),
+            safeguard_factory=ProjectionFactory(projection_config=wrapper_kwargs, env_config=env_config, device=device),
             admissible_input_set=wrapper_kwargs.get("u_space_zono"),
             noise_set=wrapper_kwargs.get("noise_set_zonotope").map(getattr(env, "E_d")),
             safe_control_fn=wrapper_kwargs.get("safe_control_fn", None),
             alter_action_space=alter_action_space,
+            penalty_factor=0.0,
             transform_action_space_fn=(
                 transform_action_space_fn if wrapper_kwargs and wrapper_kwargs.get("scale_actions") else None
             ),
@@ -120,7 +127,9 @@ class SERLEnvCreator(BaseCreator):
 
 
 class SERLPenaltyEnvCreator(BaseCreator):
-    def _wrap_env(self, env: gym.Env, wrapper_kwargs: dict = None, env_config: BaseEnvConfig = None) -> gym.Env:
+    def _wrap_env(
+        self, env: gym.Env, wrapper_kwargs: dict = None, env_config: BaseEnvConfig = None, device: str = "cpu"
+    ) -> gym.Env:
         # Create SERL environment with penalty improvement strategy
         alter_action_space = (
             gym.spaces.Box(
@@ -131,11 +140,43 @@ class SERLPenaltyEnvCreator(BaseCreator):
         )
         env = ActionProjectionWrapper(
             env,
-            safeguard_factory=ProjectionFactory(projection_config=wrapper_kwargs, env_config=env_config),
+            safeguard_factory=ProjectionFactory(projection_config=wrapper_kwargs, env_config=env_config, device=device),
             admissible_input_set=wrapper_kwargs.get("u_space_zono"),
             safe_control_fn=wrapper_kwargs.get("safe_control_fn", None),
             alter_action_space=alter_action_space,
             penalty_factor=wrapper_kwargs.get("penalty_factor", 0.0),  # Only difference to SERLEnvCreator
+            transform_action_space_fn=(
+                transform_action_space_fn if wrapper_kwargs and wrapper_kwargs.get("scale_actions") else None
+            ),
+            inv_transform_action_space_fn=(
+                inv_transform_action_space_fn if wrapper_kwargs and wrapper_kwargs.get("scale_actions") else None
+            ),
+        )
+        # ToDo: This is ugly
+        env.set_safeguard(env.safeguard_factory.get_safeguard(env))
+        return env
+
+
+class SPRLPenaltyCriticEnvCreator(BaseCreator):
+    def _wrap_env(
+        self, env: gym.Env, wrapper_kwargs: dict = None, env_config: BaseEnvConfig = None, device: str = "cpu"
+    ) -> gym.Env:
+        # We wrap the environment nonetheless with the ActionProjectionWrapper to account for numerical issues.
+        # The penalty_factor here is set to 0.0
+        alter_action_space = (
+            gym.spaces.Box(
+                low=-1, high=1, shape=env.action_space.shape, dtype=wrapper_kwargs.get("dtype", env.action_space.dtype)
+            )
+            if wrapper_kwargs and wrapper_kwargs.get("scale_actions")
+            else None
+        )
+        env = ActionProjectionWrapper(
+            env,
+            safeguard_factory=ProjectionFactory(projection_config=wrapper_kwargs, env_config=env_config, device=device),
+            admissible_input_set=wrapper_kwargs.get("u_space_zono"),
+            safe_control_fn=wrapper_kwargs.get("safe_control_fn", None),
+            alter_action_space=alter_action_space,
+            penalty_factor=0.0,
             transform_action_space_fn=(
                 transform_action_space_fn if wrapper_kwargs and wrapper_kwargs.get("scale_actions") else None
             ),
