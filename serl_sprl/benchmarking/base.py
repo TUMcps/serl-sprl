@@ -36,10 +36,8 @@ class Experiment:
         self.n_eval_episodes = n_eval_episodes
 
         self.env_factory = env_factory
-        self.env_creator = self.env_factory.get_env_creator()
-        self.env = self.env_creator.create_env(
-            env_config=env_config, wrapper_kwargs=proj_config, num_envs=1, device=device
-        )
+        self.env_creator = self.env_factory.get_env_creator(wrapper_kwargs=proj_config)
+        self.env = self.env_creator.create_env(env_config=env_config, num_envs=1, device=device)
 
         self.tb_log_dir = os.getcwd() + f"/tensorboard/{tag}"
         self.model_dir = os.getcwd() + f"/models/{tag}/"
@@ -87,13 +85,12 @@ class Experiment:
 
     def run_evaluation(self, deployment_approaches: list = ["safe", "unsafe"]):
         callback = DeploySafetyCallback()
+        original_approach = self.env_factory.approach
         for deployment_approach in deployment_approaches:
-            if deployment_approach == "safe":
-                self.env_factory.set_approach("serl")
-            else:
+            if deployment_approach == "unsafe":
                 self.env_factory.set_approach("baseline")
-            env = self.env_factory.get_env_creator().create_env(
-                self.env_config, wrapper_kwargs=self.proj_config, num_envs=1
+            env = self.env_factory.get_env_creator(wrapper_kwargs=self.proj_config).create_env(
+                self.env_config, num_envs=1
             )
             for i in range(1, self.n_runs + 1):
                 # Check if deployment results for this config exist
@@ -106,7 +103,7 @@ class Experiment:
 
                 model_path = self.model_dir + str(self.n_runs - (i - 1)) + "/model"
                 model = self.algorithm_config.get("algorithm").load(model_path)
-                if getattr(self.env_factory, "approach") == "sprl":
+                if original_approach == "sprl":
                     if deployment_approach == "unsafe":
                         model.policy.deactivate_projection()
                     else:
