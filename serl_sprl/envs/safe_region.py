@@ -28,7 +28,7 @@ class SafeRegion:
 
     @property
     def rng(self):
-        return self._seed
+        return self._rng
 
     @rng.setter
     def rng(self, seed):

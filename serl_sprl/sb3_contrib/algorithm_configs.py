@@ -4,6 +4,7 @@ from stable_baselines3.common.noise import ActionNoise
 from stable_baselines3.td3 import TD3
 
 from serl_sprl.envs.configs import BaseModel
+from serl_sprl.sb3_contrib.algorithms.a2c.a2cdiffproj import A2CDiffProj
 from serl_sprl.sb3_contrib.algorithms.td3.td3diffproj import TD3DiffProj
 
 
@@ -17,6 +18,43 @@ class TD3Hyperparameters(BaseModel):
     gradient_steps: int = 1
 
 
+class TD3DiffProjHyperparameters(TD3Hyperparameters):
+    use_penalty_critic: bool
+    penalty_factor: float = 0.0
+
+
+class A2CHyperparameters(BaseModel):
+    learning_rate: float
+    n_steps: int
+    ent_coef: float
+    vf_coef: float
+    gamma: float
+    gae_lambda: float
+    max_grad_norm: float
+    use_rms_prop: bool = True
+    normalize_advantage: bool = False
+    use_sde: bool = True
+
+
+class A2CDiffProjHyperparameters(A2CHyperparameters):
+    use_penalty_critic: bool
+    use_per_sample_loss: bool
+    penalty_factor: float = 0.0
+
+
+class A2CConfig(BaseModel):
+    total_timesteps: int
+    policy_kwargs: dict
+    hyperparams: A2CHyperparameters
+    algorithm: BaseAlgorithm = A2C
+    policy: str = "MlpPolicy"
+
+
+class A2CDiffProjConfig(A2CConfig):
+    algorithm: BaseAlgorithm = A2CDiffProj
+    hyperparams: A2CDiffProjHyperparameters
+
+
 class TD3Config(BaseModel):
     total_timesteps: int
     policy_kwargs: dict
@@ -26,24 +64,5 @@ class TD3Config(BaseModel):
 
 
 class TD3DiffProjConfig(TD3Config):
-    use_penalty_critic: bool
-    penalty_factor: float = 0.0
     algorithm: BaseAlgorithm = TD3DiffProj
-
-
-class A2CConfig(BaseModel):
-    total_timesteps: int
-    learning_rate: float
-    n_steps: int
-    policy_kwargs: dict
-    log_std_init: float
-    gamma: float
-    vf_coef: float
-    max_grad_norm: float
-    gae_lambda: float
-    algorithm: BaseAlgorithm = A2C
-    policy: str = "MlpPolicy"
-    ent_coef: float = 0.0
-    use_rms_prop: bool = True
-    normalize_advantage: bool = False
-    squash_output: bool = True
+    hyperparams: TD3DiffProjHyperparameters

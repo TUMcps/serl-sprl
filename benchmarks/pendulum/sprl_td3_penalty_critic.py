@@ -17,11 +17,9 @@ def main(penalty_factor: float):
         register(id=env_config.id, entry_point="serl_sprl.envs.pendulum:SimplePendulumEnv")
 
     algorithm_config = TD3DiffProjConfig(
-        hyperparams=common.get_hyperparams_td3(),
-        total_timesteps=100,
-        policy_kwargs=common.get_policy_kwargs(),
-        use_penalty_critic=True,
-        penalty_factor=penalty_factor,  # In SPRL, have to set the penalty factor directly in the algorithm config
+        hyperparams=common.get_hyperparams_td3_diff_proj(use_penalty_critic=True, penalty_factor=penalty_factor),
+        total_timesteps=common.get_num_total_timesteps(),
+        policy_kwargs=common.get_policy_kwargs_td3(),
     )
     path = f"SPRL/Pendulum/TD3/PenaltyCritic/{penalty_factor}"
     env_factory = EnvCreatorFactory(approach="sprl", improvement_strategy="penalty_critic", env_id=env_config.id)
@@ -30,7 +28,7 @@ def main(penalty_factor: float):
         env_config=env_config,
         algorithm_config=algorithm_config,
         proj_config=proj_config,
-        seeds=[1, 3, 4, 5, 6, 8, 10],
+        seeds=common.get_seeds_td3(),
         tag=path,
     )  # the seeds are legacy code from previous experiments
     experiment.run_training(tags=["SPRL", "Pendulum", "TD3", "PenaltyCritic"])

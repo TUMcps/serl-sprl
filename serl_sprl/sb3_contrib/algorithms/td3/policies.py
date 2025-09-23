@@ -206,7 +206,7 @@ class TD3Policy(BasePolicy):
 
         if self.project_policy_action:
             try:
-                safe_mean_actions = self.safeguard.project_policy_action(mean_actions, state)
+                safe_mean_actions = self.safeguard.project_policy_action(state, mean_actions)
             except Exception as e:
                 print(f"Error projecting policy action: {e}")
                 print(state)

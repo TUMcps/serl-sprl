@@ -106,7 +106,7 @@ class TD3DiffProj(OffPolicyAlgorithmSafe):
         seed: Optional[int] = None,
         device: Union[th.device, str] = "auto",
         _init_setup_model: bool = True,
-        penalty_factor: float = 0.5,
+        penalty_factor: float = 0.0,
         use_penalty_critic: bool = False,
     ):
         if policy_kwargs is not None:

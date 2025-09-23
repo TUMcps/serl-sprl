@@ -18,8 +18,8 @@ def main(penalty_factor: float):
 
     algorithm_config = TD3Config(
         hyperparams=common.get_hyperparams_td3(),
-        total_timesteps=10000,
-        policy_kwargs=common.get_policy_kwargs(),
+        total_timesteps=common.get_num_total_timesteps(),
+        policy_kwargs=common.get_policy_kwargs_td3(),
     )
     path = f"SERL/Pendulum/TD3/Penalty/{penalty_factor}"
     env_factory = EnvCreatorFactory(approach="serl", improvement_strategy="penalty", env_id=env_config.id)
@@ -28,10 +28,10 @@ def main(penalty_factor: float):
         env_config=env_config,
         algorithm_config=algorithm_config,
         proj_config=proj_config,
-        seeds=[1, 3, 4, 5, 6, 8, 10],
+        seeds=common.get_seeds_td3(),
         tag=path,
-    )  # the seeds are legacy code from previous experiments
-    # experiment.run_training(tags=["SERL", "Pendulum", "TD3", "Penalty"])
+    )
+    experiment.run_training(tags=["SERL", "Pendulum", "TD3", "Penalty"])
     experiment.run_evaluation()
 
 

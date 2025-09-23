@@ -18,6 +18,7 @@ def safe_control_fn(env, safe_region):
 
 class PendulumEnvConfig(BaseEnvConfig):
     randomize_env: bool
+    safe_region: ControlInvariantSetZonotope
     max_rollout_steps: int = 200
     id: str = "serl_sprl/pendulum"
     safe_region: ControlInvariantSetZonotope = ControlInvariantSetZonotope(
@@ -58,6 +59,11 @@ class SimplePendulumEnv(gym.Env):
     ):
 
         self._safe_region = safe_region
+        if self._safe_region is not None:
+            self._safe_region.rng = int(
+                "1707" + str(seed)
+            )  # Initialize safe region's RNG (ensuring backwards compatibility)
+
         self.rnd_seed = seed
         self.render_mode = render_mode
         self._dtype = dtype

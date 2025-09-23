@@ -236,6 +236,10 @@ class Quad2dCoupledEnv(gym.Env):
         self.max_distance = np.linalg.norm(state_constraints[1] - state_constraints[0])
         self._collision = False
         self.safe_region = safe_region
+        if self._safe_region is not None:
+            self._safe_region.rng = int(
+                "1707" + str(seed)
+            )  # Initialize safe region's RNG (ensuring backwards compatibility)
         if randomize_env and safe_region is None:
             raise ValueError("If randomize_env is True, safe_region must be provided to sample from.")
         """

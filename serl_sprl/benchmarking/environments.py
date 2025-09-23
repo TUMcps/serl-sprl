@@ -152,6 +152,9 @@ class EnvCreatorFactory:
                     f"Unknown improvement strategy {self.improvement_strategy} for approach {self.approach}"
                 )
         elif self.approach == "sprl":
+            # We still wrap the environment in a safety wrapper to account for numerical errors.
+            # However, the projection in the environment should be unnecessary
+            # as the policy already performs safeguarding.
             if self.improvement_strategy not in ["none", "penalty_critic", "psl"]:
                 raise ValueError(
                     f"Unknown improvement strategy {self.improvement_strategy} for approach {self.approach}"

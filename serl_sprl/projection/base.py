@@ -62,7 +62,7 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
         safe_action = self.u.value
         return safe_action
 
-    def project_policy_action(self, mean_actions: th.Tensor, state: th.Tensor) -> th.Tensor:
+    def project_policy_action(self, state: th.Tensor, mean_actions: th.Tensor) -> th.Tensor:
         # Project the action using the projection layer
         return self.projection_layer_zono(mean_actions, state)[0]
 
@@ -115,7 +115,7 @@ class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
         safe_action = self.u.value
         return safe_action
 
-    def project_policy_action(self, mean_actions: th.Tensor, state: th.Tensor) -> th.Tensor:
+    def project_policy_action(self, state: th.Tensor, mean_actions: th.Tensor) -> th.Tensor:
         # Project the action using the projection layer
         info = self.env.unwrapped.get_info()
         obs = self.env.unwrapped.get_obs()
