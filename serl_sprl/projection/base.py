@@ -87,13 +87,13 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
 
 class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
     def __init__(self, projection_config: dict, env: gym.Env, device: str = "cpu"):
-        super().__init__(projection_config, env, device=device)
         # As the solver is parametrized, we create the problem structures and get the path of the changeable variables
         # so we can update them in the future and them resolve the problem faster
         self.safe_set_calculator = projection_config["safe_set_calculator"]
         generator_matrix = np.eye(env.action_space.shape[0], dtype=env.get_wrapper_attr("_dtype"))
         center = np.zeros(env.action_space.shape[0], dtype=env.get_wrapper_attr("_dtype"))
         self.dummy_safe_action_set = Zonotope(G=generator_matrix, c=center)
+        super().__init__(projection_config, env, device=device)
         self.prob, self.u_rl_p, self.c_safe, self.G_safe, self.u = create_problem_safe_action_set(
             self.dummy_safe_action_set.c, self.dummy_safe_action_set.G
         )
@@ -123,7 +123,7 @@ class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
         c_safe_tensor = th.tensor(safe_action_set.c).flatten()
         G_safe_tensor = th.tensor(safe_action_set.G)
 
-        safe_mean_actions = self.proj_layer_zono(
+        safe_mean_actions = self.projection_layer_zono(
             mean_actions, c_safe_tensor.to(self.device), G_safe_tensor.to(self.device)
         )[0]
         return safe_mean_actions

@@ -20,6 +20,7 @@ class TD3Hyperparameters(BaseModel):
 
 class TD3DiffProjHyperparameters(TD3Hyperparameters):
     use_penalty_critic: bool
+    use_per_sample_loss: bool
     penalty_factor: float = 0.0
 
 

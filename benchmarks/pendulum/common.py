@@ -54,7 +54,7 @@ def get_hyperparams_a2c():
     )
 
 
-def get_hyperparams_td3_diff_proj(use_penalty_critic: bool, penalty_factor: float):
+def get_hyperparams_td3_diff_proj(use_penalty_critic: bool, use_per_sample_loss: bool, penalty_factor: float):
     return TD3DiffProjHyperparameters(
         learning_rate=0.004903576673457052,
         buffer_size=10000,
@@ -62,6 +62,7 @@ def get_hyperparams_td3_diff_proj(use_penalty_critic: bool, penalty_factor: floa
         gamma=0.97,
         action_noise=NormalActionNoise(mean=np.zeros(1), sigma=0.9589708077963088 * np.ones(1)),
         use_penalty_critic=use_penalty_critic,
+        use_per_sample_loss=use_per_sample_loss,
         penalty_factor=penalty_factor,
     )
 

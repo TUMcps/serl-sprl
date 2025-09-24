@@ -107,6 +107,7 @@ class TD3DiffProj(OffPolicyAlgorithmSafe):
         device: Union[th.device, str] = "auto",
         _init_setup_model: bool = True,
         penalty_factor: float = 0.0,
+        use_per_sample_loss: bool = False,
         use_penalty_critic: bool = False,
     ):
         if policy_kwargs is not None:
@@ -143,6 +144,7 @@ class TD3DiffProj(OffPolicyAlgorithmSafe):
         self.target_policy_noise = target_policy_noise
 
         self.use_penalty_critic = use_penalty_critic
+        self.use_per_sample_loss = use_per_sample_loss
 
         if _init_setup_model:
             self._setup_model()
@@ -251,7 +253,7 @@ class TD3DiffProj(OffPolicyAlgorithmSafe):
                 safe_actions, proj_loss = self.policy.project_actions(unsafe_actions, replay_data.observations)
                 proj_losses.append(proj_loss.mean().item())
                 actor_loss = -self.critic.q1_forward(replay_data.observations, safe_actions).mean()
-                if not self.penalty_factor == 0.0:
+                if self.use_per_sample_loss:
                     actor_loss += self.penalty_factor * proj_loss.mean()
                 if self.use_penalty_critic:
                     actor_loss += self.critic_penalty.q1_forward(replay_data.observations, unsafe_actions).mean()
