@@ -5,7 +5,12 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "continuoussets>=0.0.0",
     "cvxpy>=1.7.2",
+    "cvxpylayers>=0.1.9",
+    "gurobipy>=12.0.3",
+    "pre-commit>=4.3.0",
+    "psutil>=7.1.0",
     "pydantic>=2.11.9",
     "pygame>=2.6.1",
     "rich>=14.1.0",
