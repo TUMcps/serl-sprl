@@ -29,7 +29,7 @@ class PendulumEnvConfig(BaseEnvConfig):
         x_lim_high=[2.0, 6.5],
     )
     collision_reward: float = 0.0
-    w: list[float] = [0.1, 0.1]
+    noise_bound: Optional[float] = 0.1
     # Dynamics
     dt: float = 0.05
 
@@ -58,11 +58,7 @@ class SimplePendulumEnv(gym.Env):
         render_mode: Optional[str] = None,
     ):
 
-        self._safe_region = safe_region
-        if self._safe_region is not None:
-            self._safe_region.rng = int(
-                "1707" + str(seed)
-            )  # Initialize safe region's RNG (ensuring backwards compatibility)
+        self.safe_region = safe_region
 
         self.rnd_seed = seed
         self.render_mode = render_mode
@@ -111,7 +107,7 @@ class SimplePendulumEnv(gym.Env):
         self._is_safety_violated = None
 
         if self.randomize_env:
-            self.state = np.asarray(self._safe_region.sample())
+            self.state = np.asarray(self.safe_region.sample())
         else:
             self.state = self.start_state
         obs_info = self._get_info()
@@ -135,8 +131,8 @@ class SimplePendulumEnv(gym.Env):
         return self.get_obs(), reward, done, truncated, self._get_info()
 
     def collision_check_fn(self):
-        if self._safe_region is not None:
-            collision = not self._safe_region.contains(self.state)
+        if self.safe_region is not None:
+            collision = not self.safe_region.contains(self.state)
         else:
             collision = np.any(self.state <= self.state_constraints[0]) or np.any(
                 self.state >= self.state_constraints[1]
@@ -215,7 +211,7 @@ class SimplePendulumEnv(gym.Env):
         self.pole_transform.set_rotation(theta_trans)
         self.mass_transform.set_translation(np.cos(theta_trans), np.sin(theta_trans))
 
-        if not self._is_safety_violated and self.state not in self._safe_region:
+        if not self._is_safety_violated and self.state not in self.safe_region:
             self.mass.set_color(227 / 255, 27 / 255, 35 / 255)
             self._is_safety_violated = True
 

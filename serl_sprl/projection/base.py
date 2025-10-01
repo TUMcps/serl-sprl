@@ -42,8 +42,8 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
             G_u=env.get_wrapper_attr("_input_set").G,
             c_w=self._noise_set.c.flatten(),
             G_w_hat=self._noise_set.G,
-            G_omega=env.get_wrapper_attr("_safe_region").RCI_zonotope.G,
-            c_omega=env.get_wrapper_attr("_safe_region").RCI_zonotope.c.flatten(),
+            G_omega=env.get_wrapper_attr("safe_region").RCI_zonotope.G,
+            c_omega=env.get_wrapper_attr("safe_region").RCI_zonotope.c.flatten(),
             A_hat=env.get_wrapper_attr("A_d"),
             B_hat=env.get_wrapper_attr("B_d"),
             u_eq=env.get_wrapper_attr("u_eq"),
@@ -52,7 +52,7 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
 
     def is_action_safe(self, state: np.ndarray, action: np.ndarray) -> bool:
         potential_next_state = self.env.unwrapped.dynamics_fn(action)
-        return self.env.get_wrapper_attr("_safe_region").contains(potential_next_state)
+        return self.env.get_wrapper_attr("safe_region").contains(potential_next_state)
 
     def project_action(self, current_state: np.ndarray, unsafe_action: np.ndarray) -> np.ndarray:
         self.u_rl_p.value = unsafe_action
@@ -72,8 +72,8 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
         config["c_u"] = self.env.get_wrapper_attr("_input_set").c.flatten()
         config["c_w"] = self._noise_set.c.flatten()
         config["G_w_hat"] = self._noise_set.G
-        config["G_omega"] = self.env.get_wrapper_attr("_safe_region").RCI_zonotope.G
-        config["c_omega"] = self.env.get_wrapper_attr("_safe_region").RCI_zonotope.c.flatten()
+        config["G_omega"] = self.env.get_wrapper_attr("safe_region").RCI_zonotope.G
+        config["c_omega"] = self.env.get_wrapper_attr("safe_region").RCI_zonotope.c.flatten()
         config["A_hat"] = getattr(self.env.unwrapped, "A_d")
         config["B_hat"] = getattr(self.env.unwrapped, "B_d")
         config["u_eq"] = getattr(self.env.unwrapped, "u_eq")

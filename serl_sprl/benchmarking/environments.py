@@ -36,7 +36,7 @@ class BaseCreator:
     def create_env(self, env_config: BaseEnvConfig, num_envs: int = 1, device: str = "cpu") -> gym.Env:
         def make_env(rank: int) -> Callable[[], gym.Env]:
             def _init() -> gym.Env:
-                env = gym.make(self.env_id, **env_config.model_dump(exclude=["id", "max_rollout_steps", "w"]))
+                env = gym.make(self.env_id, **env_config.model_dump(exclude=["id", "max_rollout_steps", "noise_bound"]))
                 env = gym.wrappers.TimeLimit(env, env_config.max_rollout_steps)
                 # transformation into zonotopes
                 u_eq = (env.unwrapped.action_space.high + env.unwrapped.action_space.low) / 2
@@ -44,9 +44,9 @@ class BaseCreator:
                     (env.unwrapped.action_space.high - env.unwrapped.action_space.low) / 2
                 ).T
                 u_space_zono = Zonotope(G=np.eye(u_eq.shape[0]) * allowable_input_set_factors, c=u_eq.reshape((-1, 1)))
-                if hasattr(env_config, "w"):
+                if hasattr(env_config, "noise_bound"):
                     noise_set_zonotope = Zonotope(
-                        G=env_config.w * np.eye(u_eq.shape[0]).T, c=np.zeros(u_eq.shape).reshape((-1, 1))
+                        G=env_config.noise_bound * np.eye(u_eq.shape[0]).T, c=np.zeros(u_eq.shape).reshape((-1, 1))
                     )
                 else:
                     noise_set_zonotope = None

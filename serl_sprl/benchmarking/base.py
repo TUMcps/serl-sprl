@@ -37,7 +37,6 @@ class Experiment:
 
         self.env_factory = env_factory
         self.env_creator = self.env_factory.get_env_creator(wrapper_kwargs=proj_config)
-        self.env = self.env_creator.create_env(env_config=env_config, num_envs=1, device=device)
 
         self.tb_log_dir = os.getcwd() + f"/tensorboard/{tag}"
         self.model_dir = os.getcwd() + f"/models/{tag}/"
@@ -53,16 +52,24 @@ class Experiment:
 
     def run_training(self, tags: list = None):
         for run, seed in enumerate(self.seeds):
+            # initialize environment
+            env = self.env_creator.create_env(env_config=self.env_config, num_envs=1, device=self.device)
+            # set random seed for safe region if available (for backwards compatibility with old code)
+            try:
+                env.envs[0].get_wrapper_attr("safe_region").rng = int("1707" + str(seed))
+            except AttributeError:
+                # we are in the seeker environment
+                pass
             # Initialize wandb
             wandb.init(project="serl_sprl", sync_tensorboard=True, tags=tags, name="_".join(tags))
             wandb.run.name = f"{wandb.run.name}_seed_{seed}"
             # If SPRL, we need to pass the safeguard to the policy
             if getattr(self.env_factory, "approach") == "sprl":
-                self.algorithm_config["policy_kwargs"]["safeguard"] = self.env.envs[0].get_wrapper_attr("safeguard")
+                self.algorithm_config["policy_kwargs"]["safeguard"] = env.envs[0].get_wrapper_attr("safeguard")
             # Set up model
             model = self.algorithm_config.get("algorithm")(
                 seed=seed,
-                env=self.env,
+                env=env,
                 tensorboard_log=self.tb_log_dir,
                 policy=self.algorithm_config.get("policy"),
                 policy_kwargs=self.algorithm_config.get("policy_kwargs", {}),
@@ -86,6 +93,9 @@ class Experiment:
     def run_evaluation(self, deployment_approaches: list = ["safe", "unsafe"]):
         callback = DeploySafetyCallback()
         original_approach = self.env_factory.approach
+        n_existing_models = len(
+            [name for name in os.listdir(self.model_dir) if os.path.isdir(os.path.join(self.model_dir, name))]
+        )
         for deployment_approach in deployment_approaches:
             if deployment_approach == "unsafe":
                 self.env_factory.set_approach("baseline")
@@ -93,6 +103,12 @@ class Experiment:
                 self.env_config, num_envs=1
             )
             for i in range(1, self.n_runs + 1):
+                # set random seed for safe region if available (for backwards compatibility with old code)
+                try:
+                    env.envs[0].get_wrapper_attr("safe_region").rng = int("2022" + str(i))
+                except AttributeError:
+                    # we are in the seeker environment
+                    pass
                 # Check if deployment results for this config exist
                 if os.path.exists(self.results_dir + f"/{deployment_approach}/_{i}"):
                     if len(os.listdir(self.results_dir + f"/{deployment_approach}/_{i}")) != 0:
@@ -101,10 +117,11 @@ class Experiment:
                             Please remove them before running evaluation again."
                         )
 
-                model_path = self.model_dir + str(self.n_runs - (i - 1)) + "/model"
+                model_path = self.model_dir + str(n_existing_models - (i - 1)) + "/model"
                 model = self.algorithm_config.get("algorithm").load(path=model_path, env=env)
                 if original_approach == "sprl":
                     if deployment_approach == "unsafe":
+                        # No longer needed, but doesn't hurt either
                         model.policy.deactivate_projection()
                     else:
                         model.policy.activate_projection()
