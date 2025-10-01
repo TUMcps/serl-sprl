@@ -1,3 +1,5 @@
+import os
+
 import common
 import gymnasium as gym
 
@@ -5,6 +7,8 @@ from serl_sprl.benchmarking.base import Experiment
 from serl_sprl.benchmarking.environments import EnvCreatorFactory
 from serl_sprl.envs.pendulum.pendulum import PendulumEnvConfig, PendulumProjConfig
 from serl_sprl.sb3_contrib.algorithm_configs import TD3Config
+
+output_root = os.environ.get("OUTPUT_ROOT", ".")
 
 
 def main():
