@@ -38,9 +38,14 @@ class Experiment:
         self.env_factory = env_factory
         self.env_creator = self.env_factory.get_env_creator(wrapper_kwargs=proj_config)
 
-        self.tb_log_dir = os.getcwd() + f"/tensorboard/{tag}"
-        self.model_dir = os.getcwd() + f"/models/{tag}/"
-        self.results_dir = os.getcwd() + f"/results/{tag}"
+        # Use OUTPUT_ROOT instead of os.getcwd()
+        output_root = os.environ.get("OUTPUT_ROOT", os.getcwd())
+        # Construct paths relative to OUTPUT_ROOT
+        self.model_dir = os.path.join(output_root, "models", tag + "/")
+        self.tb_log_dir = os.path.join(output_root, "tensorboard", tag)
+        self.results_dir = os.path.join(output_root, "results", tag)
+        self.seeds = seeds
+
         self.seeds = seeds
         self.n_runs = len(self.seeds)
         self.device = device
