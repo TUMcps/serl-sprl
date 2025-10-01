@@ -4,6 +4,8 @@ import torch.nn as nn
 from serl_sprl.sb3_contrib.algorithm_configs import (
     A2CDiffProjHyperparameters,
     A2CHyperparameters,
+    SACDiffProjHyperparameters,
+    SACHyperparameters,
     TD3DiffProjHyperparameters,
     TD3Hyperparameters,
 )
@@ -18,11 +20,19 @@ def get_seeds_td3():
     return [1, 2, 3, 4, 5, 6, 7]
 
 
+def get_seeds_sac():
+    return [1, 2, 3, 4, 5, 6, 7]
+
+
 def get_seeds_a2c():
     return [1, 2, 3, 4, 5, 6, 7]
 
 
 def get_policy_kwargs_td3():
+    return {"net_arch": [128, 128], "activation_fn": nn.ReLU}
+
+
+def get_policy_kwargs_sac():
     return {"net_arch": [128, 128], "activation_fn": nn.ReLU}
 
 
@@ -46,6 +56,27 @@ def get_hyperparams_td3():
         action_noise=LinearNormalActionNoise(
             mean=np.zeros((2,)), sigma=0.5663922751191994 * np.ones((2,)), max_steps=noise_steps
         ),
+    )
+
+
+def get_hyperparams_sac():
+    return SACHyperparameters(
+        learning_rate=6.977432576017618e-06,
+        buffer_size=10000,
+        batch_size=16,
+        gamma=0.97,
+    )
+
+
+def get_hyperparams_sac_diff_proj(use_penalty_critic: bool, use_per_sample_loss: bool, penalty_factor: float):
+    return SACDiffProjHyperparameters(
+        learning_rate=6.977432576017618e-06,
+        buffer_size=10000,
+        batch_size=16,
+        gamma=0.97,
+        use_penalty_critic=use_penalty_critic,
+        use_per_sample_loss=use_per_sample_loss,
+        penalty_factor=penalty_factor,
     )
 
 
