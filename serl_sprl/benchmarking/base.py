@@ -102,7 +102,7 @@ class Experiment:
                         )
 
                 model_path = self.model_dir + str(self.n_runs - (i - 1)) + "/model"
-                model = self.algorithm_config.get("algorithm").load(model_path)
+                model = self.algorithm_config.get("algorithm").load(path=model_path, env=env)
                 if original_approach == "sprl":
                     if deployment_approach == "unsafe":
                         model.policy.deactivate_projection()

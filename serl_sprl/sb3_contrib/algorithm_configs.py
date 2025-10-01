@@ -1,11 +1,29 @@
 from stable_baselines3.a2c import A2C
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.noise import ActionNoise
+from stable_baselines3.sac import SAC
 from stable_baselines3.td3 import TD3
 
 from serl_sprl.envs.configs import BaseModel
 from serl_sprl.sb3_contrib.algorithms.a2c.a2cdiffproj import A2CDiffProj
+from serl_sprl.sb3_contrib.algorithms.sac.sacdiffproj import SACDiffProj
 from serl_sprl.sb3_contrib.algorithms.td3.td3diffproj import TD3DiffProj
+
+
+class SACHyperparameters(BaseModel):
+    learning_rate: float
+    batch_size: int
+    gamma: float
+    tau: float = 0.005
+    buffer_size: int = 100000
+    train_freq: int = 1
+    gradient_steps: int = 1
+
+
+class SACDiffProjHyperparameters(SACHyperparameters):
+    use_penalty_critic: bool
+    use_per_sample_loss: bool
+    penalty_factor: float = 0.0
 
 
 class TD3Hyperparameters(BaseModel):
@@ -67,3 +85,16 @@ class TD3Config(BaseModel):
 class TD3DiffProjConfig(TD3Config):
     algorithm: BaseAlgorithm = TD3DiffProj
     hyperparams: TD3DiffProjHyperparameters
+
+
+class SACConfig(BaseModel):
+    total_timesteps: int
+    policy_kwargs: dict
+    policy: str = "MlpPolicy"
+    hyperparams: SACHyperparameters
+    algorithm: BaseAlgorithm = SAC
+
+
+class SACDiffProjConfig(SACConfig):
+    algorithm: BaseAlgorithm = SACDiffProj
+    hyperparams: SACDiffProjHyperparameters
