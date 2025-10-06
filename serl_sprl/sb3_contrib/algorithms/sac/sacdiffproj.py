@@ -238,7 +238,7 @@ class SACDiffProj(OffPolicyAlgorithmSafe):
             # Sample replay buffer
             replay_data = self.replay_buffer.sample(batch_size, env=self._vec_normalize_env)  # type: ignore[union-attr]
             # For n-step replay, discount factor is gamma**n_steps (when no early termination)
-            discounts = replay_data.discounts if replay_data.discounts is not None else self.gamma
+            discounts = self.gamma
 
             # We need to sample because `log_std` may have changed between two gradient steps
             if self.use_sde:

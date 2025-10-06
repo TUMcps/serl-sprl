@@ -446,6 +446,20 @@ class SACPolicy(BasePolicy):
         self.critic.set_training_mode(mode)
         self.training = mode
 
+    def scale_tensor_action(self, action: th.tensor) -> th.tensor:
+        """
+        Rescale the action from [low, high] to [-1, 1]
+        (no need for symmetric action space)
+
+        :param action: Action to scale
+        :return: Scaled action
+        """
+        assert isinstance(
+            self.action_space, spaces.Box
+        ), f"Trying to scale an action using an action space that is not a Box(): {self.action_space}"
+        low, high = th.tensor(self.action_space.low), th.tensor(self.action_space.high)
+        return 2.0 * ((action - low) / (high - low)) - 1.0
+
 
 MlpPolicy = SACPolicy
 

@@ -653,17 +653,18 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
                     scaled_action = th.clip(scaled_action + th.tensor(action_noise()), -1, 1)
                 else:
                     scaled_action = np.clip(scaled_action + action_noise(), -1, 1)
-                with th.set_grad_enabled(True):
-                    projected_scaled_action, proj_loss = self.policy.project_actions(
-                        th.as_tensor(scaled_action, dtype=th.float32, device=self.device),
-                        th.as_tensor(self._last_obs, dtype=th.float32, device=self.device),
-                    )
-                projected_scaled_action = projected_scaled_action.detach().cpu().numpy()
-                if isinstance(scaled_action, th.Tensor):
-                    scaled_action = scaled_action.detach().cpu().numpy()
-                unsafe_action_scaled = deepcopy(scaled_action)
-                action_projected = np.array([proj_loss[i] > 1e-5 for i in range(self.n_envs)])
-                scaled_action = projected_scaled_action
+
+            with th.set_grad_enabled(True):
+                projected_scaled_action, proj_loss = self.policy.project_actions(
+                    th.as_tensor(scaled_action, dtype=th.float32, device=self.device),
+                    th.as_tensor(self._last_obs, dtype=th.float32, device=self.device),
+                )
+            projected_scaled_action = projected_scaled_action.detach().cpu().numpy()
+            if isinstance(scaled_action, th.Tensor):
+                scaled_action = scaled_action.detach().cpu().numpy()
+            unsafe_action_scaled = deepcopy(scaled_action)
+            action_projected = np.array([proj_loss[i] > 1e-5 for i in range(self.n_envs)])
+            scaled_action = projected_scaled_action
 
             # We store the scaled action in the buffer
             buffer_action = scaled_action
