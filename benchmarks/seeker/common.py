@@ -13,7 +13,7 @@ from serl_sprl.sb3_contrib.noise import LinearNormalActionNoise
 
 
 def get_num_total_timesteps():
-    return 1000
+    return 100000
 
 
 def get_seeds_td3():

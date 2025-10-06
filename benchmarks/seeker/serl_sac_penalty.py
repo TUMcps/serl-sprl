@@ -1,0 +1,50 @@
+import argparse
+
+import common
+import gymnasium as gym
+
+from serl_sprl.benchmarking.base import Experiment
+from serl_sprl.benchmarking.environments import EnvCreatorFactory
+from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig, SeekerProjConfig
+from serl_sprl.sb3_contrib.algorithm_configs import SACConfig
+
+
+def main(penalty_factor: float):
+    env_config = SeekerEnvConfig(randomize_env=True)
+    proj_config = SeekerProjConfig()
+    proj_config.penalty_factor = penalty_factor
+    if not (env_config.id in gym.envs.registry.keys()):
+        from gymnasium.envs.registration import register
+
+        register(id=env_config.id, entry_point="serl_sprl.envs.seeker:SeekerEnvPointMass")
+
+    algorithm_config = SACConfig(
+        hyperparams=common.get_hyperparams_sac(),
+        total_timesteps=common.get_num_total_timesteps(),
+        policy_kwargs=common.get_policy_kwargs_sac(),
+    )
+    path = f"SERL/Seeker/SAC/Penalty/{penalty_factor}"
+    env_factory = EnvCreatorFactory(approach="serl", improvement_strategy="penalty", env_id=env_config.id)
+    experiment = Experiment(
+        env_factory=env_factory,
+        env_config=env_config,
+        algorithm_config=algorithm_config,
+        proj_config=proj_config,
+        seeds=common.get_seeds_sac(),
+        tag=path,
+    )
+    experiment.run_training(tags=["SERL", "Seeker", "SAC", "Penalty"])
+    experiment.run_evaluation()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--penalty_factor", type=float, default=None, required=False)
+    args, _ = parser.parse_known_args()
+    args = vars(args)
+    if args["penalty_factor"] is not None:
+        main(args["penalty_factor"])
+    else:
+        penalty_factors = [0.1]
+        for penalty_factor in penalty_factors:
+            main(penalty_factor)
