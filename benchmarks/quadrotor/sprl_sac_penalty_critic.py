@@ -1,0 +1,52 @@
+import argparse
+
+import common
+import gymnasium as gym
+
+from serl_sprl.benchmarking.base import Experiment
+from serl_sprl.benchmarking.environments import EnvCreatorFactory
+from serl_sprl.envs.quadrotor.quadrotor_coupled_dynamics import Quad2dCoupledEnvConfig, Quad2dProjConfig
+from serl_sprl.sb3_contrib.algorithm_configs import SACDiffProjConfig
+
+
+def main(penalty_factor: float):
+    env_config = Quad2dCoupledEnvConfig(randomize_env=True)
+    proj_config = Quad2dProjConfig()
+
+    if not (env_config.id in gym.envs.registry.keys()):
+        from gymnasium.envs.registration import register
+
+        register(id=env_config.id, entry_point="serl_sprl.envs.quadrotor:Quad2dCoupledEnv")
+
+    algorithm_config = SACDiffProjConfig(
+        hyperparams=common.get_hyperparams_sac_diff_proj(
+            use_penalty_critic=True, use_per_sample_loss=False, penalty_factor=penalty_factor
+        ),
+        total_timesteps=common.get_num_total_timesteps(),
+        policy_kwargs=common.get_policy_kwargs_sac(),
+    )
+    path = f"SPRL/Quadrotor/SAC/PenaltyCritic/{penalty_factor}"
+    env_factory = EnvCreatorFactory(approach="sprl", improvement_strategy="penalty_critic", env_id=env_config.id)
+    experiment = Experiment(
+        env_factory=env_factory,
+        env_config=env_config,
+        algorithm_config=algorithm_config,
+        proj_config=proj_config,
+        seeds=common.get_seeds_sac(),
+        tag=path,
+    )
+    experiment.run_training(tags=["SPRL", "Quadrotor", "SAC", "PenaltyCritic"])
+    experiment.run_evaluation()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--penalty_factor", type=float, default=None, required=False)
+    args, _ = parser.parse_known_args()
+    args = vars(args)
+    if args["penalty_factor"] is not None:
+        main(args["penalty_factor"])
+    else:
+        penalty_factors = [0.1]
+        for penalty_factor in penalty_factors:
+            main(penalty_factor)

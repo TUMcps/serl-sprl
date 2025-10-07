@@ -56,6 +56,7 @@ class Quad2dCoupledEnvConfig(BaseEnvConfig):
     rew_act_weight: float = 0.01
     reward_shaping: bool = True
     noise_bound: Optional[float] = 0.08
+    w: Optional[np.ndarray] = np.array([0.08, 0.08])
     # Dynamics
     dt: float = 0.05
     K: float = 0.89 / 1.4
@@ -426,7 +427,7 @@ class Quad2dCoupledEnv(gym.Env):
         Returns:
             bool: True if the action would collide, False otherwise.
         """
-        next_state = self.dynamics_fn(action, self.state, w)
+        next_state = self.dynamics_fn(action, w)
         if self.safe_region is not None:
             collision = not self.safe_region.contains(next_state)
         else:
