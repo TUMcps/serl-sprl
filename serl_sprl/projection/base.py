@@ -32,22 +32,34 @@ class BaseProjectionSafeguard:
 
 class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
     def __init__(self, projection_config: dict, env: gym.Env, device: str = "cpu"):
+        from serl_sprl.envs.safe_region import ControlInvariantSetZonotope
+        from serl_sprl.sets import Zonotope
+
         self._safe_control_fn = env.get_wrapper_attr("_safe_control_fn")
         self._noise_set = projection_config.get("noise_set_zonotope").map(env.get_wrapper_attr("E_d"))
         super().__init__(projection_config, env, device=device)
         # As the solver is parametrized, we create the problem structures and get the path of the changeable variables
         # so we can update them in the future and them resolve the problem faster
-        self.prob, self.u_rl_p, self.x_k_p, self.u = create_problem(
+        if isinstance(env.get_wrapper_attr("safe_region"), Zonotope):
+            G_omega = env.get_wrapper_attr("safe_region").G
+            c_omega = env.get_wrapper_attr("safe_region").c.flatten()
+        elif isinstance(env.get_wrapper_attr("safe_region"), ControlInvariantSetZonotope):
+            G_omega = env.get_wrapper_attr("safe_region").RCI_zonotope.G
+            c_omega = env.get_wrapper_attr("safe_region").RCI_zonotope.c.flatten()
+        else:
+            raise ValueError("safe_region must be of type Zonotope or ControlInvariantSetZonotope")
+        self.prob, self.u_rl_p, self.x_k_p, self.u, self.c_omega, self.G_omega = create_problem(
             c_u=env.get_wrapper_attr("_input_set").c.flatten(),
             G_u=env.get_wrapper_attr("_input_set").G,
             c_w=self._noise_set.c.flatten(),
             G_w_hat=self._noise_set.G,
-            G_omega=env.get_wrapper_attr("safe_region").RCI_zonotope.G,
-            c_omega=env.get_wrapper_attr("safe_region").RCI_zonotope.c.flatten(),
+            G_omega=G_omega,
+            c_omega=c_omega,
             A_hat=env.get_wrapper_attr("A_d"),
             B_hat=env.get_wrapper_attr("B_d"),
             u_eq=env.get_wrapper_attr("u_eq"),
             x_eq=env.get_wrapper_attr("x_eq"),
+            multi_step=env.get_wrapper_attr("multi_step_safeguarding", False),
         )
 
     def is_action_safe(self, state: np.ndarray, action: np.ndarray) -> bool:
@@ -57,6 +69,10 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
     def project_action(self, current_state: np.ndarray, unsafe_action: np.ndarray) -> np.ndarray:
         self.u_rl_p.value = unsafe_action
         self.x_k_p.value = current_state
+        # update potentially changing safe set (if it is not an RCI set)
+        if isinstance(self.env.get_wrapper_attr("safe_region"), Zonotope):
+            self.c_omega.value = self.env.get_wrapper_attr("safe_region").c.flatten()
+            self.G_omega.value = self.env.get_wrapper_attr("safe_region").G
         # Run the solver with the new values
         self.prob.solve(verbose=False, solver=cp.GUROBI, TimeLimit=1.0)
         safe_action = self.u.value
@@ -67,13 +83,22 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
         return self.projection_layer_zono(mean_actions, state)[0]
 
     def get_projection_config(self) -> dict:
+        from serl_sprl.envs.safe_region import ControlInvariantSetZonotope
+        from serl_sprl.sets import Zonotope
+
         config = dict()
         config["G_u"] = self.env.get_wrapper_attr("_input_set").G
         config["c_u"] = self.env.get_wrapper_attr("_input_set").c.flatten()
         config["c_w"] = self._noise_set.c.flatten()
         config["G_w_hat"] = self._noise_set.G
-        config["G_omega"] = self.env.get_wrapper_attr("safe_region").RCI_zonotope.G
-        config["c_omega"] = self.env.get_wrapper_attr("safe_region").RCI_zonotope.c.flatten()
+        if isinstance(self.env.get_wrapper_attr("safe_region"), Zonotope):
+            config["G_omega"] = self.env.get_wrapper_attr("safe_region").G
+            config["c_omega"] = self.env.get_wrapper_attr("safe_region").c.flatten()
+        elif isinstance(self.env.get_wrapper_attr("safe_region"), ControlInvariantSetZonotope):
+            config["G_omega"] = self.env.get_wrapper_attr("safe_region").RCI_zonotope.G
+            config["c_omega"] = self.env.get_wrapper_attr("safe_region").RCI_zonotope.c.flatten()
+        else:
+            raise ValueError("safe_region must be of type Zonotope or ControlInvariantSetZonotope")
         config["A_hat"] = getattr(self.env.unwrapped, "A_d")
         config["B_hat"] = getattr(self.env.unwrapped, "B_d")
         config["u_eq"] = getattr(self.env.unwrapped, "u_eq")

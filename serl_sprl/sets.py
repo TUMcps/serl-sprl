@@ -380,6 +380,9 @@ class Zonotope:
 
         return [shape_constraint, pos_constraint, size_constraint]
 
+    def contains(self, state):
+        return self.contains_point(np.array(state.reshape(-1, 1)))
+
 
 def zonotope_contains(zonotope: Zonotope, point: np.ndarray) -> bool:
     """

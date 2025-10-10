@@ -3,12 +3,13 @@ import numpy as np
 from cvxpylayers.torch import CvxpyLayer
 
 
-def create_problem(G_u, c_u, c_w, G_w_hat, G_omega, c_omega, A_hat, B_hat, u_eq, x_eq):
+def create_problem(G_u, c_u, c_w, G_w_hat, G_omega, c_omega, A_hat, B_hat, u_eq, x_eq, multi_step: bool = False):
     r"""Function responsible for creating the problem in cvxpy and parametrize the
     variables to reduce the running time of the solving part as a whole
     Args:
         the same arguments as the ones required to solve the problem per say, they are:
         G_u, c_u, c_w, G_w_hat, G_omega, c_omega, A_hat, B_hat, and u_eq, x_eq;
+        multi_step: whether to consider a multi-step ahead prediction (default: False)
     """
 
     # Create variable u and parameter u_rl
@@ -22,20 +23,45 @@ def create_problem(G_u, c_u, c_w, G_w_hat, G_omega, c_omega, A_hat, B_hat, u_eq,
     sigma_lamb = cp.Variable(G_u.shape[0])
     sigma_Theta = cp.Variable((G_omega.shape[1], 1))
 
-    # Create our second parameter: x_k
+    # Create parameters that may change at each call
     x_k = cp.Parameter(A_hat.shape[0])
+    c_omega = cp.Parameter(c_omega.shape)
+    G_omega = cp.Parameter(G_omega.shape)
 
-    constraints = [
-        sigma_lamb >= np.zeros(sigma_lamb.shape),
-        sigma_Theta >= np.zeros(sigma_Theta.shape),
-        u == c_u + G_u @ lamb,
-        cp.norm(lamb, "inf") <= 1 + sigma_lamb,
-        (A_hat @ (x_k - x_eq)) + (B_hat @ (u - u_eq)) + c_w + x_eq == c_omega - (G_omega @ theta),
-        G_w_hat == (G_omega @ Theta),
-        cp.abs(cp.reshape(theta, (G_omega.shape[1], 1))) + cp.abs(Theta) @ np.ones((G_w_hat.shape[1], 1))
-        <= np.ones((G_omega.shape[1], 1)) + sigma_Theta,
-        # cp.abs(Theta) @ np.ones((G_w_hat.shape[1], 1)) <= np.ones((G_omega.shape[1], 1)),
-    ]
+    if multi_step:  # multi-step ahead prediction
+        constraints = [
+            sigma_lamb >= np.zeros(sigma_lamb.shape),
+            sigma_Theta >= np.zeros(sigma_Theta.shape),
+            u == c_u + G_u @ lamb,
+            cp.norm(lamb, "inf") <= 1 + sigma_lamb,
+            # this is for 2-step ahead prediction, can be extended to n-step ahead prediction
+            (A_hat**2 @ (x_k - x_eq))
+            + A_hat @ B_hat @ (u - u_eq)
+            + (B_hat @ (u - u_eq))
+            + c_w
+            + A_hat @ c_w
+            + x_eq
+            + A_hat @ x_eq
+            == c_omega - (G_omega @ theta),
+            G_w_hat + A_hat @ G_w_hat == (G_omega @ Theta),
+            cp.norm(cp.hstack([Theta, cp.reshape(theta, (G_omega.shape[1], 1))]), "inf")
+            <= np.ones((G_omega.shape[1], 1)) + sigma_Theta,
+            # cp.abs(cp.reshape(theta, (G_omega.shape[1], 1))) + cp.abs(Theta) @ np.ones((G_w_hat.shape[1], 1))
+            # <= np.ones((G_omega.shape[1], 1)) + sigma_Theta,
+        ]
+    else:
+        constraints = [
+            sigma_lamb >= np.zeros(sigma_lamb.shape),
+            sigma_Theta >= np.zeros(sigma_Theta.shape),
+            u == c_u + G_u @ lamb,
+            cp.norm(lamb, "inf") <= 1 + sigma_lamb,
+            (A_hat @ (x_k - x_eq)) + (B_hat @ (u - u_eq)) + c_w + x_eq == c_omega - (G_omega @ theta),
+            G_w_hat == (G_omega @ Theta),
+            cp.norm(cp.hstack([Theta, cp.reshape(theta, (G_omega.shape[1], 1))]), "inf")
+            <= np.ones((G_omega.shape[1], 1)) + sigma_Theta,
+            # cp.abs(cp.reshape(theta, (G_omega.shape[1], 1))) + cp.abs(Theta) @ np.ones((G_w_hat.shape[1], 1))
+            # <= np.ones((G_omega.shape[1], 1)) + sigma_Theta,
+        ]
 
     objective = cp.Minimize(
         cp.square(cp.norm(u - u_rl, 2))
@@ -47,7 +73,7 @@ def create_problem(G_u, c_u, c_w, G_w_hat, G_omega, c_omega, A_hat, B_hat, u_eq,
 
     # Return the problem, the variable of interest and the parameters (notice that we're not solving anything in this
     # function, only building the basis of the solving procedure)
-    return prob, u_rl, x_k, u
+    return prob, u_rl, x_k, u, c_omega, G_omega
 
 
 def create_problem_safe_action_set(c_omega, G_omega):
@@ -66,14 +92,16 @@ def create_problem_safe_action_set(c_omega, G_omega):
 
 
 def create_proj_layer_scaled(config):
-    r"""Function responsible for creating the problem in cvxpy and parametrize the variables to reduce the running time of the solving part as a whole
+    r"""Function responsible for creating the problem in cvxpy and parametrize the variables to
+    reduce the running time of the solving part as a whole
     Args:
-        the same arguments as the ones required to solve the problem per say, they are: G_u, c_u, c_w, G_w_hat, G_omega, c_omega, A_hat, B_hat, and;
+        the same arguments as the ones required to solve the problem per say,
+        they are: G_u, c_u, c_w, G_w_hat, G_omega, c_omega, A_hat, B_hat, and;
     """
 
     if "A_hat" in config:
         # projection ensures that the reachable set is contained in the RCI set (Quad, Pendulum)
-        layer = _create_layer_rci_set(config)
+        layer = _create_layer_safe_state_set(config)
     else:
         # projection ensures that the action is in the safe action set (Seeker)
         layer = _create_layer_safe_action_set(config)
@@ -81,7 +109,7 @@ def create_proj_layer_scaled(config):
     return layer
 
 
-def _create_layer_rci_set(config):
+def _create_layer_safe_state_set(config):
     G_u = config["G_u"]
     c_u = config["c_u"]
     c_w = config["c_w"]
@@ -106,8 +134,10 @@ def _create_layer_rci_set(config):
     sigma_lamb = cp.Variable(G_u.shape[0])
     sigma_Theta = cp.Variable((G_omega.shape[1], 1))
 
-    # Create our second parameter: x_k
+    # Create parameters that may change at each call
     x_k = cp.Parameter(A_hat.shape[0])
+    c_omega = cp.Parameter(c_omega.shape)
+    G_omega = cp.Parameter(G_omega.shape)
 
     constraints = [
         sigma_lamb >= np.zeros(sigma_lamb.shape),
@@ -131,7 +161,9 @@ def _create_layer_rci_set(config):
     prob = cp.Problem(objective, constraints)
 
     return CvxpyLayer(
-        prob, parameters=[u_rl, x_k], variables=[u_scaled, u, theta, Theta, lamb, sigma_lamb, sigma_Theta]
+        prob,
+        parameters=[u_rl, x_k, c_omega, G_omega],
+        variables=[u_scaled, u, theta, Theta, lamb, sigma_lamb, sigma_Theta],
     )
 
 
