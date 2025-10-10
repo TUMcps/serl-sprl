@@ -20,7 +20,7 @@ def main():
         hyperparams=common.get_hyperparams_sac_diff_proj(
             use_penalty_critic=False, use_per_sample_loss=False, penalty_factor=0.0
         ),
-        total_timesteps=common.get_num_total_timesteps(),
+        total_timesteps=common.get_num_total_timesteps_sac(),
         policy_kwargs=common.get_policy_kwargs_sac(),
     )
     path = "SPRL/Quadrotor/SAC/Vanilla"

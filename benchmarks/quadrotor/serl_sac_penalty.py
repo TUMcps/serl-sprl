@@ -20,7 +20,7 @@ def main(penalty_factor: float):
 
     algorithm_config = SACConfig(
         hyperparams=common.get_hyperparams_sac(),
-        total_timesteps=common.get_num_total_timesteps(),
+        total_timesteps=common.get_num_total_timesteps_sac(),
         policy_kwargs=common.get_policy_kwargs_sac(),
     )
     path = f"SERL/Quadrotor/SAC/Penalty/{penalty_factor}"

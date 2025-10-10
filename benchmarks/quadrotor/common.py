@@ -47,6 +47,11 @@ def get_num_total_timesteps():
     return 200000
 
 
+def get_num_total_timesteps_sac():
+    # due to time constraints in the benchmark paper
+    return 100000
+
+
 def get_policy_kwargs_td3():
     return {"net_arch": [32, 32], "activation_fn": nn.ReLU}
 
