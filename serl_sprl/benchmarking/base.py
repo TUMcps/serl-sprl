@@ -162,6 +162,261 @@ class Experiment:
                 env.close()
             self.compute_statistics(deployment_approach)
 
+    def run_hp_tuning(
+        self,
+        sampler_fn,
+        n_trials: int = 100,
+        n_timesteps: int = 50000,
+        n_eval_episodes: int = 5,
+        eval_freq: int = 5000,
+        study_name: str = None,
+        storage: str = None,
+        pruner_type: str = "median",
+        tags: list = None,
+    ):
+        """
+        Run hyperparameter tuning using Optuna.
+
+        Args:
+            sampler_fn: Callable that takes a trial and returns hyperparameters dict
+            n_trials: Number of optimization trials to run
+            n_timesteps: Number of timesteps for each trial
+            n_eval_episodes: Number of episodes for evaluation during training
+            eval_freq: Frequency of evaluation during training
+            study_name: Name of the Optuna study
+            storage: Storage backend for the study (e.g., sqlite database)
+            pruner_type: Type of pruner ("median", "successive_halving", or "hyperband")
+            tags: Tags for wandb logging
+
+        Returns:
+            Best trial and study object
+        """
+        import optuna
+        from optuna.integration import WeightsAndBiasesCallback
+        from stable_baselines3.common.evaluation import evaluate_policy
+
+        # Set up pruner
+        if pruner_type == "median":
+            pruner = optuna.pruners.MedianPruner(n_startup_trials=5, n_warmup_steps=eval_freq)
+        elif pruner_type == "successive_halving":
+            pruner = optuna.pruners.SuccessiveHalvingPruner()
+        elif pruner_type == "hyperband":
+            pruner = optuna.pruners.HyperbandPruner()
+        else:
+            raise ValueError(f"Unknown pruner type: {pruner_type}")
+
+        # Set up sampler (TPE for non-random sampling)
+        sampler = optuna.samplers.TPESampler(seed=42)
+
+        # Create study
+        if study_name is None:
+            study_name = f"hp_tuning_{self.__class__.__name__}"
+
+        study = optuna.create_study(
+            direction="maximize",
+            sampler=sampler,
+            pruner=pruner,
+            study_name=study_name,
+            storage=storage,
+            load_if_exists=True,
+        )
+
+        def objective(trial):
+            """Objective function for hyperparameter optimization."""
+
+            # Sample hyperparameters using the provided sampler function
+            trial.n_actions = self.env_config.action_space.shape[0] if hasattr(self.env_config, "action_space") else 2
+            trial.n_timesteps = n_timesteps
+            hyperparams = sampler_fn(trial)
+
+            # Create environment for this trial in baseline mode (no projection)
+            original_approach = self.env_factory.approach
+            self.env_factory.set_approach("baseline")
+            baseline_env_creator = self.env_factory.get_env_creator(wrapper_kwargs=self.proj_config)
+            env = baseline_env_creator.create_env(env_config=self.env_config, num_envs=1, device=self.device)
+
+            # Set random seed for reproducibility
+            seed = trial.number + 42
+            try:
+                env.envs[0].get_wrapper_attr("safe_region").rng = int("1707" + str(seed))
+            except AttributeError:
+                pass
+
+            # Initialize wandb for this trial
+            if tags is None:
+                trial_tags = ["hp_tuning", f"trial_{trial.number}"]
+            else:
+                trial_tags = tags + ["hp_tuning", f"trial_{trial.number}"]
+
+            wandb.init(
+                project="serl_sprl_hp_tuning",
+                sync_tensorboard=True,
+                tags=trial_tags,
+                name=f"trial_{trial.number}",
+                reinit=True,
+            )
+
+            # Log hyperparameters to wandb
+            wandb.config.update(hyperparams)
+            wandb.config.update({"trial_number": trial.number})
+
+            try:
+                # Update algorithm config with sampled hyperparameters
+                updated_algorithm_config = self.algorithm_config.copy()
+                for key, value in hyperparams.items():
+                    updated_algorithm_config[key] = value
+
+                # No safeguard needed for HP tuning as we're always in baseline mode
+
+                # Create model with sampled hyperparameters
+                model = updated_algorithm_config.get("algorithm")(
+                    seed=seed,
+                    env=env,
+                    tensorboard_log=None,  # Disable TB logging for HP tuning
+                    policy=updated_algorithm_config.get("policy"),
+                    policy_kwargs=updated_algorithm_config.get("policy_kwargs", {}),
+                    device=self.device,
+                    **{k: v for k, v in hyperparams.items() if k not in ["algorithm", "policy", "policy_kwargs"]},
+                )
+
+                # Create evaluation environment (also in baseline mode)
+                eval_env = baseline_env_creator.create_env(env_config=self.env_config, num_envs=1, device=self.device)
+
+                # Custom callback for pruning
+                from stable_baselines3.common.callbacks import BaseCallback
+
+                class TrialEvalCallback(BaseCallback):
+                    """Custom callback for Optuna trial evaluation and pruning."""
+
+                    def __init__(self, eval_env, trial, n_eval_episodes, eval_freq, verbose=0):
+                        super().__init__(verbose)
+                        self.eval_env = eval_env
+                        self.trial = trial
+                        self.n_eval_episodes = n_eval_episodes
+                        self.eval_freq = eval_freq
+                        self.eval_count = 0
+
+                    def _on_step(self) -> bool:
+                        if self.eval_freq > 0 and self.num_timesteps % self.eval_freq == 0:
+                            # Evaluate the model
+                            from stable_baselines3.common.evaluation import evaluate_policy
+
+                            mean_reward, std_reward = evaluate_policy(
+                                self.model,
+                                self.eval_env,
+                                n_eval_episodes=self.n_eval_episodes,
+                                deterministic=True,
+                                render=False,
+                            )
+
+                            # Report to Optuna
+                            self.trial.report(mean_reward, self.num_timesteps)
+
+                            # Log to wandb
+                            import wandb
+
+                            wandb.log(
+                                {
+                                    "eval/mean_reward": mean_reward,
+                                    "eval/std_reward": std_reward,
+                                    "eval/timesteps": self.num_timesteps,
+                                }
+                            )
+
+                            # Check if trial should be pruned
+                            if self.trial.should_prune():
+                                if self.verbose > 0:
+                                    print(f"Trial {self.trial.number} pruned at timestep {self.num_timesteps}")
+                                raise optuna.TrialPruned()
+
+                        return True
+
+                # Create the custom callback
+                trial_callback = TrialEvalCallback(
+                    eval_env=eval_env, trial=trial, n_eval_episodes=n_eval_episodes, eval_freq=eval_freq, verbose=0
+                )
+
+                # Train the model
+                model.learn(
+                    total_timesteps=n_timesteps,
+                    callback=trial_callback,
+                    log_interval=None,  # Disable logging
+                    progress_bar=False,
+                )
+
+                # Final evaluation
+                mean_reward, std_reward = evaluate_policy(
+                    model,
+                    eval_env,
+                    n_eval_episodes=n_eval_episodes * 2,  # More episodes for final eval
+                    deterministic=True,
+                    render=False,
+                )
+
+                # Log final results to wandb
+                wandb.log(
+                    {"final_mean_reward": mean_reward, "final_std_reward": std_reward, "trial_number": trial.number}
+                )
+
+                # Clean up
+                env.close()
+                eval_env.close()
+
+                # Restore original approach
+                self.env_factory.set_approach(original_approach)
+
+                return mean_reward
+
+            except optuna.TrialPruned:
+                # Log pruned trial
+                wandb.log({"trial_pruned": True, "trial_number": trial.number})
+                # Restore original approach before re-raising
+                self.env_factory.set_approach(original_approach)
+                raise
+
+            except Exception as e:
+                # Log failed trial
+                wandb.log({"trial_failed": True, "error": str(e), "trial_number": trial.number})
+                # Restore original approach before re-raising
+                self.env_factory.set_approach(original_approach)
+                raise
+
+            finally:
+                wandb.finish()
+
+        # Set up WandB callback for Optuna
+        wandbc = WeightsAndBiasesCallback(
+            metric_name="value",
+            wandb_kwargs={"project": "serl_sprl_hp_tuning_summary", "name": f"{study_name}_summary"},
+        )
+
+        # Run optimization
+        print(f"Starting hyperparameter tuning with {n_trials} trials...")
+        study.optimize(objective, n_trials=n_trials, callbacks=[wandbc])
+
+        # Print results
+        print("Study statistics: ")
+        print(f"Number of finished trials:{len(study.trials)}")
+        print(f"Number of pruned trials:{len([t for t in study.trials if t.state == optuna.trial.TrialState.PRUNED])}")
+        print(
+            f"Number of complete trials:{len([t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE])}"
+        )
+
+        print("Best trial:")
+        trial = study.best_trial
+        print(f"  Value: {trial.value}")
+        print("  Params: ")
+        for key, value in trial.params.items():
+            print(f"    {key}: {value}")
+
+        # Save study results
+        os.makedirs(self.results_dir, exist_ok=True)
+        study_results_path = os.path.join(self.results_dir, f"hp_tuning_study_{study_name}.pkl")
+        with open(study_results_path, "wb") as f:
+            pickle.dump(study, f)
+
+        return trial, study
+
     def compute_statistics(self, deployment_approach):
         # compute mean, std over results
         results_df = pd.DataFrame(
