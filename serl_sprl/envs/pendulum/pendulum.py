@@ -56,9 +56,11 @@ class SimplePendulumEnv(gym.Env):
         safe_region: Optional[ControlInvariantSetZonotope] = None,
         seed: int = 42,
         render_mode: Optional[str] = None,
+        multi_step_safeguarding: bool = False,
     ):
 
         self.safe_region = safe_region
+        self.multi_step_safeguarding = multi_step_safeguarding
 
         self.rnd_seed = seed
         self.render_mode = render_mode

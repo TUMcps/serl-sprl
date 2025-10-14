@@ -122,6 +122,7 @@ class Quad2dCoupledEnv(gym.Env):
         seed: int = 42,
         safe_region: Optional[Union[Zonotope, np.ndarray]] = None,
         dtype: type = np.float32,
+        multi_step_safeguarding: bool = False,
     ):
         """Create the reach environment.
 
@@ -237,6 +238,7 @@ class Quad2dCoupledEnv(gym.Env):
         self.max_distance = np.linalg.norm(state_constraints[1] - state_constraints[0])
         self._collision = False
         self.safe_region = safe_region
+        self.multi_step_safeguarding = multi_step_safeguarding
         if randomize_env and safe_region is None:
             raise ValueError("If randomize_env is True, safe_region must be provided to sample from.")
         """

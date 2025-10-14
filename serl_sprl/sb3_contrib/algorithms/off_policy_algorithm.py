@@ -162,6 +162,7 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
             self.policy_kwargs["use_sde"] = self.use_sde
         # For gSDE only
         self.use_sde_at_warmup = use_sde_at_warmup
+        self._last_state = self.env.envs[0].get_wrapper_attr("state")
 
     def _convert_train_freq(self) -> None:
         """
@@ -629,7 +630,7 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
                 with th.set_grad_enabled(True):
                     projected_action, proj_loss = self.policy.project_actions(
                         th.as_tensor(unscaled_action, dtype=th.float32, device=self.device),
-                        th.as_tensor(self._last_obs, dtype=th.float32, device=self.device),
+                        th.as_tensor(self._last_state, dtype=th.float32, device=self.device),
                     )
                 projected_action = projected_action.detach().cpu().numpy()
                 action_projected = np.array([proj_loss[i] > 1e-5 for i in range(self.n_envs)])
@@ -657,7 +658,7 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
             with th.set_grad_enabled(True):
                 projected_scaled_action, proj_loss = self.policy.project_actions(
                     th.as_tensor(scaled_action, dtype=th.float32, device=self.device),
-                    th.as_tensor(self._last_obs, dtype=th.float32, device=self.device),
+                    th.as_tensor(self._last_state, dtype=th.float32, device=self.device),
                 )
             projected_scaled_action = projected_scaled_action.detach().cpu().numpy()
             if isinstance(scaled_action, th.Tensor):
@@ -715,6 +716,7 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
         buffer_action: np.ndarray,
         buffer_unsafe_action: np.ndarray,
         new_obs: Union[np.ndarray, Dict[str, np.ndarray]],
+        new_state: Union[np.ndarray, Dict[str, np.ndarray]],
         reward: np.ndarray,
         dones: np.ndarray,
         proj_loss: Union[th.Tensor, np.ndarray],
@@ -744,6 +746,9 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
 
         # Avoid modification by reference
         next_obs = deepcopy(new_obs_)
+        # Handle state
+        state = deepcopy(self._last_state)
+        next_state = deepcopy(new_state)
         # As the VecEnv resets automatically, new_obs is already the
         # first observation of the next episode
         for i, done in enumerate(dones):
@@ -763,14 +768,16 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
                         next_obs[i] = self._vec_normalize_env.unnormalize_obs(next_obs[i, :])
 
         replay_buffer.add(
-            self._last_original_obs,  # type: ignore[arg-type]
-            next_obs,  # type: ignore[arg-type]
-            buffer_action,
-            buffer_unsafe_action,
-            reward_,
-            dones,
-            proj_loss,
-            infos,
+            obs=self._last_original_obs,  # type: ignore[arg-type]
+            next_obs=next_obs,  # type: ignore[arg-type]
+            action=buffer_action,
+            unsafe_action=buffer_unsafe_action,
+            reward=reward_,
+            done=dones,
+            proj_loss=proj_loss,
+            infos=infos,
+            state=state,
+            next_state=next_state,
         )
 
         self._last_obs = new_obs
@@ -830,6 +837,8 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
                 # Sample a new noise matrix
                 self.actor.reset_noise(env.num_envs)
 
+            # update state
+            self._last_state = self.env.envs[0].get_wrapper_attr("state")
             # Select action randomly or according to policy
             if hasattr(self.policy, "project_policy_action"):
                 (
@@ -846,6 +855,7 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
                 proj_loss = th.zeros((self.n_envs,))
             # Rescale and perform action
             new_obs, rewards, dones, infos = env.step(actions)
+            new_state = self.env.envs[0].get_wrapper_attr("state")
             # log whether we had to project the action (within the policy)
             for idx, info in enumerate(infos):
                 info["projection"]["policy_projected"] = corrected[idx]
@@ -865,7 +875,15 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
 
             # Store data in replay buffer (normalized action and unnormalized observation)
             self._store_transition(
-                replay_buffer, buffer_actions, buffer_unsafe_actions, new_obs, rewards, dones, proj_loss, infos
+                replay_buffer,
+                buffer_actions,
+                buffer_unsafe_actions,
+                new_obs,
+                new_state,
+                rewards,
+                dones,
+                proj_loss,
+                infos,
             )
 
             self._update_current_progress_remaining(self.num_timesteps, self._total_timesteps)

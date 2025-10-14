@@ -113,6 +113,9 @@ class TD3DiffProj(OffPolicyAlgorithmSafe):
         if policy_kwargs is not None:
             policy_kwargs["use_penalty_critic"] = use_penalty_critic
 
+        replay_buffer_kwargs = replay_buffer_kwargs or {}
+        replay_buffer_kwargs["state_dim"] = env.envs[0].get_wrapper_attr("A_d").shape[0]
+
         super().__init__(
             policy,
             env,
@@ -198,7 +201,7 @@ class TD3DiffProj(OffPolicyAlgorithmSafe):
                 noise = noise.clamp(-self.target_noise_clip, self.target_noise_clip)
                 next_actions = (self.actor_target(replay_data.next_observations) + noise).clamp(-1, 1)
                 safe_next_actions, _ = self.policy.project_actions(
-                    next_actions.to(th.float32), replay_data.next_observations.to(th.float32)
+                    next_actions.to(th.float32), replay_data.next_states.to(th.float32)
                 )
 
                 # Compute the next Q-values: min over all critics targets
@@ -250,7 +253,7 @@ class TD3DiffProj(OffPolicyAlgorithmSafe):
             if self._n_updates % self.policy_delay == 0:
                 # Compute actor loss
                 unsafe_actions = self.actor(replay_data.observations)
-                safe_actions, proj_loss = self.policy.project_actions(unsafe_actions, replay_data.observations)
+                safe_actions, proj_loss = self.policy.project_actions(unsafe_actions, replay_data.states)
                 proj_losses.append(proj_loss.mean().item())
                 actor_loss = -self.critic.q1_forward(replay_data.observations, safe_actions).mean()
                 if self.use_per_sample_loss:

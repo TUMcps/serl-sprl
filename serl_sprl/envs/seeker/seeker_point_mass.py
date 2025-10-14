@@ -88,6 +88,7 @@ class SeekerEnvPointMass(SeekerEnvAdvanced):
         done_on_goal: bool = True,
         dtype: type = np.float32,
         dt: float = 1.0,
+        multi_step_safeguarding: bool = False,
     ):
         super().__init__(
             randomize_env,
@@ -111,6 +112,7 @@ class SeekerEnvPointMass(SeekerEnvAdvanced):
 
         self._agent_velocity = np.zeros(dim, dtype=self._dtype)
         self._intended = self._agent_velocity.copy()
+        self.multi_step_safeguarding = multi_step_safeguarding
 
     def _get_obs(self) -> np.ndarray:
         obstacles_data = np.column_stack((self._obstacle_position, self._obstacle_radius))

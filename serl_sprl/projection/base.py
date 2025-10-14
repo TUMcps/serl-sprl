@@ -18,7 +18,9 @@ class BaseProjectionSafeguard:
         self.projection_config = projection_config
         self.env = env
         self.device = device
-        self.projection_layer_zono = create_proj_layer_scaled(self.get_projection_config())
+        self.projection_layer_zono = create_proj_layer_scaled(
+            self.get_projection_config(), env.get_wrapper_attr("multi_step_safeguarding")
+        )
 
     def is_action_safe(self, state: np.ndarray, action: np.ndarray) -> bool:
         raise NotImplementedError
@@ -48,7 +50,7 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
             c_omega = env.get_wrapper_attr("safe_region").RCI_zonotope.c.flatten()
         else:
             raise ValueError("safe_region must be of type Zonotope or ControlInvariantSetZonotope")
-        self.prob, self.u_rl_p, self.x_k_p, self.u, self.c_omega, self.G_omega = create_problem(
+        self.prob, self.u_rl_p, self.x_k_p, self.u = create_problem(
             c_u=env.get_wrapper_attr("_input_set").c.flatten(),
             G_u=env.get_wrapper_attr("_input_set").G,
             c_w=self._noise_set.c.flatten(),
@@ -59,7 +61,7 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
             B_hat=env.get_wrapper_attr("B_d"),
             u_eq=env.get_wrapper_attr("u_eq"),
             x_eq=env.get_wrapper_attr("x_eq"),
-            multi_step=env.get_wrapper_attr("multi_step_safeguarding", False),
+            multi_step=env.get_wrapper_attr("multi_step_safeguarding"),
         )
 
     def is_action_safe(self, state: np.ndarray, action: np.ndarray) -> bool:
@@ -69,10 +71,6 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
     def project_action(self, current_state: np.ndarray, unsafe_action: np.ndarray) -> np.ndarray:
         self.u_rl_p.value = unsafe_action
         self.x_k_p.value = current_state
-        # update potentially changing safe set (if it is not an RCI set)
-        if isinstance(self.env.get_wrapper_attr("safe_region"), Zonotope):
-            self.c_omega.value = self.env.get_wrapper_attr("safe_region").c.flatten()
-            self.G_omega.value = self.env.get_wrapper_attr("safe_region").G
         # Run the solver with the new values
         self.prob.solve(verbose=False, solver=cp.GUROBI, TimeLimit=1.0)
         safe_action = self.u.value

@@ -37,6 +37,8 @@ class ReplayBufferSamplesLoss(NamedTuple):
     dones: th.Tensor
     rewards: th.Tensor
     proj_losses: th.Tensor
+    states: th.Tensor
+    next_states: th.Tensor
 
 
 class RolloutBufferSafe(BaseBuffer):
@@ -458,12 +460,15 @@ class ReplayBufferProjLoss(BaseBuffer):
     dones: np.ndarray
     timeouts: np.ndarray
     proj_losses: Union[np.ndarray, th.Tensor]
+    states: np.ndarray
+    next_states: np.ndarray
 
     def __init__(
         self,
         buffer_size: int,
         observation_space: spaces.Space,
         action_space: spaces.Space,
+        state_dim: int,
         device: Union[th.device, str] = "auto",
         n_envs: int = 1,
         gamma: float = 0.99,
@@ -476,6 +481,7 @@ class ReplayBufferProjLoss(BaseBuffer):
         self.gamma = gamma
         self.pos_within_eps = 0
         self.pos_last_termination = 0
+        self.state_dim = state_dim
 
         # Adjust buffer size
         self.buffer_size = max(buffer_size // n_envs, 1)
@@ -494,10 +500,12 @@ class ReplayBufferProjLoss(BaseBuffer):
         self.optimize_memory_usage = optimize_memory_usage
 
         self.observations = np.zeros((self.buffer_size, self.n_envs, *self.obs_shape), dtype=self._dtype)
+        self.states = np.zeros((self.buffer_size, self.n_envs, self.state_dim), dtype=self._dtype)
 
         if not optimize_memory_usage:
             # When optimizing memory, `observations` contains also the next observation
             self.next_observations = np.zeros((self.buffer_size, self.n_envs, *self.obs_shape), dtype=self._dtype)
+            self.next_states = np.zeros((self.buffer_size, self.n_envs, self.state_dim), dtype=self._dtype)
 
         self.actions = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=self._dtype)
 
@@ -515,6 +523,7 @@ class ReplayBufferProjLoss(BaseBuffer):
         if psutil is not None:
             total_memory_usage: float = (
                 self.observations.nbytes
+                + self.states.nbytes
                 + self.actions.nbytes
                 + self.unsafe_actions.nbytes
                 + self.rewards.nbytes
@@ -523,7 +532,7 @@ class ReplayBufferProjLoss(BaseBuffer):
             )
 
             if not optimize_memory_usage:
-                total_memory_usage += self.next_observations.nbytes
+                total_memory_usage += self.next_observations.nbytes + self.next_states.nbytes
 
             if total_memory_usage > mem_available:
                 # Convert to GB
@@ -546,6 +555,8 @@ class ReplayBufferProjLoss(BaseBuffer):
         self,
         obs: np.ndarray,
         next_obs: np.ndarray,
+        state: np.ndarray,
+        next_state: np.ndarray,
         action: np.ndarray,
         unsafe_action: np.ndarray,
         reward: np.ndarray,
@@ -559,17 +570,24 @@ class ReplayBufferProjLoss(BaseBuffer):
             obs = obs.reshape((self.n_envs, *self.obs_shape))
             next_obs = next_obs.reshape((self.n_envs, *self.obs_shape))
 
+        # Reshape states to handle multi-env case
+        state = state.reshape((self.n_envs, self.state_dim))
+        next_state = next_state.reshape((self.n_envs, self.state_dim))
+
         # Reshape to handle multi-dim and discrete action spaces, see GH #970 #1392
         action = action.reshape((self.n_envs, self.action_dim))
         unsafe_action = unsafe_action.reshape((self.n_envs, self.action_dim))
 
         # Copy to avoid modification by reference
         self.observations[self.pos] = np.array(obs, dtype=self._dtype)
+        self.states[self.pos] = np.array(state, dtype=self._dtype)
 
         if self.optimize_memory_usage:
             self.observations[(self.pos + 1) % self.buffer_size] = np.array(next_obs, dtype=self._dtype)
+            self.states[(self.pos + 1) % self.buffer_size] = np.array(next_state, dtype=self._dtype)
         else:
             self.next_observations[self.pos] = np.array(next_obs, dtype=self._dtype)
+            self.next_states[self.pos] = np.array(next_state, dtype=self._dtype)
 
         self.proj_losses[self.pos] = proj_loss
         self.actions[self.pos] = np.array(action, dtype=self._dtype)
@@ -615,14 +633,16 @@ class ReplayBufferProjLoss(BaseBuffer):
             batch_inds = np.random.randint(0, self.pos, size=batch_size)
         return self._get_samples(batch_inds, env=env)
 
-    def _get_samples(self, batch_inds: np.ndarray, env: Optional[VecNormalize] = None) -> ReplayBufferSamplesSafe:
+    def _get_samples(self, batch_inds: np.ndarray, env: Optional[VecNormalize] = None) -> ReplayBufferSamplesLoss:
         # Sample randomly the env idx
         env_indices = np.random.randint(0, high=self.n_envs, size=(len(batch_inds),))
 
         if self.optimize_memory_usage:
             next_obs = self._normalize_obs(self.observations[(batch_inds + 1) % self.buffer_size, env_indices, :], env)
+            next_states = self.states[(batch_inds + 1) % self.buffer_size, env_indices, :]
         else:
             next_obs = self._normalize_obs(self.next_observations[batch_inds, env_indices, :], env)
+            next_states = self.next_states[batch_inds, env_indices, :]
 
         data = (
             self._normalize_obs(self.observations[batch_inds, env_indices, :], env),
@@ -634,6 +654,8 @@ class ReplayBufferProjLoss(BaseBuffer):
             (self.dones[batch_inds, env_indices] * (1 - self.timeouts[batch_inds, env_indices])).reshape(-1, 1),
             self._normalize_reward(self.rewards[batch_inds, env_indices].reshape(-1, 1), env),
             self.proj_losses[batch_inds, env_indices],
+            self.states[batch_inds, env_indices, :],
+            next_states,
         )
         return ReplayBufferSamplesLoss(*tuple(map(self.to_torch, data)))
 

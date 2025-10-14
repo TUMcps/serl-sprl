@@ -25,8 +25,6 @@ def create_problem(G_u, c_u, c_w, G_w_hat, G_omega, c_omega, A_hat, B_hat, u_eq,
 
     # Create parameters that may change at each call
     x_k = cp.Parameter(A_hat.shape[0])
-    c_omega = cp.Parameter(c_omega.shape)
-    G_omega = cp.Parameter(G_omega.shape)
 
     if multi_step:  # multi-step ahead prediction
         constraints = [
@@ -73,7 +71,7 @@ def create_problem(G_u, c_u, c_w, G_w_hat, G_omega, c_omega, A_hat, B_hat, u_eq,
 
     # Return the problem, the variable of interest and the parameters (notice that we're not solving anything in this
     # function, only building the basis of the solving procedure)
-    return prob, u_rl, x_k, u, c_omega, G_omega
+    return prob, u_rl, x_k, u
 
 
 def create_problem_safe_action_set(c_omega, G_omega):
@@ -91,7 +89,7 @@ def create_problem_safe_action_set(c_omega, G_omega):
     return prob, u_rl, c_safe, G_safe, u
 
 
-def create_proj_layer_scaled(config):
+def create_proj_layer_scaled(config, multi_step: bool = False):
     r"""Function responsible for creating the problem in cvxpy and parametrize the variables to
     reduce the running time of the solving part as a whole
     Args:
@@ -101,7 +99,7 @@ def create_proj_layer_scaled(config):
 
     if "A_hat" in config:
         # projection ensures that the reachable set is contained in the RCI set (Quad, Pendulum)
-        layer = _create_layer_safe_state_set(config)
+        layer = _create_layer_safe_state_set(config, multi_step)
     else:
         # projection ensures that the action is in the safe action set (Seeker)
         layer = _create_layer_safe_action_set(config)
@@ -109,7 +107,7 @@ def create_proj_layer_scaled(config):
     return layer
 
 
-def _create_layer_safe_state_set(config):
+def _create_layer_safe_state_set(config, multi_step: bool = False):
     G_u = config["G_u"]
     c_u = config["c_u"]
     c_w = config["c_w"]
@@ -136,21 +134,40 @@ def _create_layer_safe_state_set(config):
 
     # Create parameters that may change at each call
     x_k = cp.Parameter(A_hat.shape[0])
-    c_omega = cp.Parameter(c_omega.shape)
-    G_omega = cp.Parameter(G_omega.shape)
 
-    constraints = [
-        sigma_lamb >= np.zeros(sigma_lamb.shape),
-        sigma_Theta >= np.zeros(sigma_Theta.shape),
-        u == c_u + G_u @ lamb,
-        cp.norm(lamb, "inf") <= 1 + sigma_lamb,
-        (A_hat @ (x_k - x_eq)) + (B_hat @ (u - u_eq)) + c_w + x_eq == c_omega - (G_omega @ theta),
-        G_w_hat == (G_omega @ Theta),
-        cp.abs(cp.reshape(theta, (G_omega.shape[1], 1))) + cp.abs(Theta) @ np.ones((G_w_hat.shape[1], 1))
-        <= np.ones((G_omega.shape[1], 1)) + sigma_Theta,
-        # cp.abs(Theta) @ np.ones((G_w_hat.shape[1], 1)) <= np.ones((G_omega.shape[1], 1)),
-        u_scaled == 2.0 * ((u - u_low) / (u_high - u_low)) - 1,
-    ]
+    if multi_step:  # multi-step ahead prediction
+        constraints = [
+            sigma_lamb >= np.zeros(sigma_lamb.shape),
+            sigma_Theta >= np.zeros(sigma_Theta.shape),
+            u == c_u + G_u @ lamb,
+            cp.norm(lamb, "inf") <= 1 + sigma_lamb,
+            (A_hat**2 @ (x_k - x_eq))
+            + A_hat @ B_hat @ (u - u_eq)
+            + (B_hat @ (u - u_eq))
+            + c_w
+            + A_hat @ c_w
+            + x_eq
+            + A_hat @ x_eq
+            == c_omega - (G_omega @ theta),
+            G_w_hat + A_hat @ G_w_hat == (G_omega @ Theta),
+            cp.abs(cp.reshape(theta, (G_omega.shape[1], 1))) + cp.abs(Theta) @ np.ones((G_w_hat.shape[1], 1))
+            <= np.ones((G_omega.shape[1], 1)) + sigma_Theta,
+            # cp.abs(Theta) @ np.ones((G_w_hat.shape[1], 1)) <= np.ones((G_omega.shape[1], 1)),
+            u_scaled == 2.0 * ((u - u_low) / (u_high - u_low)) - 1,
+        ]
+    else:
+        constraints = [
+            sigma_lamb >= np.zeros(sigma_lamb.shape),
+            sigma_Theta >= np.zeros(sigma_Theta.shape),
+            u == c_u + G_u @ lamb,
+            cp.norm(lamb, "inf") <= 1 + sigma_lamb,
+            (A_hat @ (x_k - x_eq)) + (B_hat @ (u - u_eq)) + c_w + x_eq == c_omega - (G_omega @ theta),
+            G_w_hat == (G_omega @ Theta),
+            cp.abs(cp.reshape(theta, (G_omega.shape[1], 1))) + cp.abs(Theta) @ np.ones((G_w_hat.shape[1], 1))
+            <= np.ones((G_omega.shape[1], 1)) + sigma_Theta,
+            # cp.abs(Theta) @ np.ones((G_w_hat.shape[1], 1)) <= np.ones((G_omega.shape[1], 1)),
+            u_scaled == 2.0 * ((u - u_low) / (u_high - u_low)) - 1,
+        ]
 
     objective = cp.Minimize(
         cp.square(cp.norm(u_scaled - u_rl, 2))
@@ -162,7 +179,7 @@ def _create_layer_safe_state_set(config):
 
     return CvxpyLayer(
         prob,
-        parameters=[u_rl, x_k, c_omega, G_omega],
+        parameters=[u_rl, x_k],
         variables=[u_scaled, u, theta, Theta, lamb, sigma_lamb, sigma_Theta],
     )
 

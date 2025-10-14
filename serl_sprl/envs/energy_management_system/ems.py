@@ -17,7 +17,7 @@ def safe_control_fn(env, safe_region):
 
 class EMSEnvConfig(BaseEnvConfig):
     randomize_env: bool
-    max_rollout_steps: int = 24
+    max_rollout_steps: int = 24  # one day with hourly steps
     id: str = "serl_sprl/ems"
     max_charge_power: float = 2.0
     min_heat_power: float = 0.0
@@ -29,6 +29,7 @@ class EMSEnvConfig(BaseEnvConfig):
     # Dynamics
     dt: float = 1.0
     noise_bound: float = 0.13  # = max abs( outdoor temperature ) / TAU
+    multi_step_safeguarding: bool = True
 
 
 class EMSProjConfig(BaseProjectionConfig):
@@ -118,7 +119,7 @@ class EnergyManagementSystemEnv(gym.Env):
         safe_region: Optional[Zonotope] = None,
         noise_bound: float = None,
         randomize_env: bool = False,
-        max_rollout_steps: int = 24,  # Can be increased to make learning harder
+        multi_step_safeguarding: bool = True,
     ):
         self.dt = dt
         self.current_step = 0
@@ -139,8 +140,7 @@ class EnergyManagementSystemEnv(gym.Env):
         self.temp_data = pd.read_csv(self.asset_path / "outdoor_temperature.csv", sep=";")["outside_temp"].to_numpy()
         self.buying_data = np.array(self.BUYING_DATA).repeat(366)  # data from 2016 which is a leap year
         self.selling_price = 0.08
-        self.cost_coefficient_hp = 100.0  # weight for comfort cost in reward function
-        self.max_rollout_steps = max_rollout_steps
+        self.cost_coefficient_hp = 1.0  # weight for comfort cost in reward function
 
         # discretized dynamics
         self.A_d = np.array(
@@ -167,7 +167,9 @@ class EnergyManagementSystemEnv(gym.Env):
         self.obs_high = np.array(
             [[10.0, 24.0, 100.0] + [1.0] * n_obs + [1.0] * n_obs + [40.0] * n_obs + [1.0] * n_obs], dtype=self._dtype
         )
-        self.observation_space = spaces.Box(low=self.obs_low, high=self.obs_high, dtype=self._dtype, seed=self.rnd_seed)
+        self.observation_space = spaces.Box(
+            low=self.obs_low.flatten(), high=self.obs_high.flatten(), dtype=self._dtype, seed=self.rnd_seed
+        )
         self.action_space = spaces.Box(
             low=np.array([-self.max_charge_power, self.min_heat_power]),
             high=np.array([self.max_charge_power, self.max_heat_power]),
@@ -179,7 +181,11 @@ class EnergyManagementSystemEnv(gym.Env):
         self._last_action = None
 
         self.safe_region = safe_region
-        self.multi_step_safeguarding = True  # whether to use multi-step ahead prediction in projection
+        self.initial_region_low = np.array([4.0, 20.5, 24.5])
+        self.initial_region_high = np.array([6.0, 21.5, 25.5])
+        self.multi_step_safeguarding = (
+            multi_step_safeguarding  # whether to use multi-step ahead prediction in projection
+        )
         self._collision = False
 
     def reset(
@@ -189,11 +195,8 @@ class EnergyManagementSystemEnv(gym.Env):
         self._last_action = None
         self._collision = False
         self.current_step = 0
-
         if self.randomize_env:
-            state = np.asarray(self.safe_region.sample())
-            state[1] = self.start_state[1]  # keep indoor temperature in a reasonable range
-            state[2] = self.start_state[2]  # keep return temperature in a reasonable range
+            state = np.random.uniform(self.initial_region_low, self.initial_region_high)
             self.state = state
         else:
             self.state = self.start_state
@@ -211,7 +214,7 @@ class EnergyManagementSystemEnv(gym.Env):
         temp_forecast = self.temp_data[time_index : time_index + self.forecast_length + 1].tolist()
         price_forecast = self.buying_data[time_index : time_index + self.forecast_length + 1].tolist()
         obs = np.array(self.state.tolist() + load_forecast + pv_forecast + temp_forecast + price_forecast)
-        return obs.astype(self._dtype)
+        return obs
 
     def dynamics_fn(self, action: np.ndarray) -> np.ndarray:
         noise = self.temp_data[self.START_TIME + self.current_step] / self.TAU
@@ -240,9 +243,8 @@ class EnergyManagementSystemEnv(gym.Env):
             self._collision = True
         reward = self._get_reward(action)
         done = False
-        truncated = self.current_step >= self.max_rollout_steps - 1
+        truncated = False
         self.current_step += 1
-        print(self.state)
         return self.get_obs(), reward, done, truncated, self._get_info()
 
     def _get_reward(self, action: np.ndarray) -> float:

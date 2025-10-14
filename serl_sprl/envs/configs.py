@@ -13,6 +13,7 @@ class BaseEnvConfig(BaseModel):
     id: str
     max_rollout_steps: int
     dtype: type = np.float32
+    multi_step_safeguarding: bool = False
 
 
 class BaseProjectionConfig(BaseModel):
