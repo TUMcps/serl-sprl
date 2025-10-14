@@ -10,15 +10,20 @@ from serl_sprl.sb3_contrib.algorithm_configs import (
     TD3DiffProjHyperparameters,
     TD3Hyperparameters,
 )
+from serl_sprl.sb3_contrib.noise import LinearNormalActionNoise
 
 
 def get_hyperparams_td3():
+    total_training_timesteps = get_num_total_timesteps()
+    noise_steps = total_training_timesteps - 0.1 * total_training_timesteps
     return TD3Hyperparameters(
-        learning_rate=0.0002609068824650364,
+        learning_rate=1e-5,
         buffer_size=10000,
-        batch_size=16,
-        gamma=0.98,
-        action_noise=NormalActionNoise(mean=np.zeros((2,)), sigma=0.0 * np.ones((2,))),
+        batch_size=256,
+        gamma=0.99,
+        action_noise=LinearNormalActionNoise(
+            mean=np.zeros((2,)), sigma=0.32280725356879164 * np.ones((2,)), max_steps=noise_steps
+        ),
     )
 
 
@@ -44,19 +49,19 @@ def get_seeds_a2c():
 
 
 def get_num_total_timesteps():
-    return 200000
+    return 50000
 
 
 def get_policy_kwargs_td3():
-    return {"net_arch": [32, 32], "activation_fn": nn.ReLU}
+    return {"net_arch": [128, 128], "activation_fn": nn.ReLU}
 
 
 def get_policy_kwargs_sac():
-    return {"net_arch": [32, 32], "activation_fn": nn.ReLU}
+    return {"net_arch": [128, 128], "activation_fn": nn.ReLU}
 
 
 def get_policy_kwargs_a2c():
-    return {"net_arch": [32, 32], "activation_fn": nn.ReLU, "log_std_init": -1.141665217419653, "squash_output": True}
+    return {"net_arch": [128, 128], "activation_fn": nn.ReLU, "log_std_init": -1.141665217419653, "squash_output": True}
 
 
 def get_hyperparams_a2c():
@@ -75,7 +80,7 @@ def get_hyperparams_td3_diff_proj(use_penalty_critic: bool, use_per_sample_loss:
     return TD3DiffProjHyperparameters(
         learning_rate=0.0002609068824650364,
         buffer_size=10000,
-        batch_size=16,
+        batch_size=48,
         gamma=0.98,
         action_noise=NormalActionNoise(mean=np.zeros((2,)), sigma=0.07358482238558972 * np.ones((2,))),
         use_penalty_critic=use_penalty_critic,
@@ -109,3 +114,48 @@ def get_hyperparams_a2c_diff_proj(use_penalty_critic: bool, use_per_sample_loss:
         use_per_sample_loss=use_per_sample_loss,
         penalty_factor=penalty_factor,
     )
+
+
+# hyperparameter sets for tuning
+def sample_td3_params(trial):
+    """Sampler for TD3 hyperparams.
+
+    :param trial: (optuna.trial)
+    :return: (dict)
+    """
+    gamma = 0.99
+    learning_rate = trial.suggest_float("lr", 1e-6, 0.001, log=True)
+    batch_size = trial.suggest_categorical("batch_size", [64, 128, 256])
+    buffer_size = int(1e5)
+    train_freq = 1
+    gradient_steps = train_freq
+    noise_type = "linear-normal"
+    noise_std = trial.suggest_float("noise_std", 0, 1)
+    network_size = 128
+    activation_fn = nn.ReLU
+    policy_kwargs = {"net_arch": [network_size, network_size], "activation_fn": activation_fn}
+
+    hyperparams = {
+        "gamma": gamma,
+        "learning_rate": learning_rate,
+        "batch_size": batch_size,
+        "buffer_size": buffer_size,
+        "train_freq": train_freq,
+        "gradient_steps": gradient_steps,
+        "policy_kwargs": policy_kwargs,
+    }
+
+    if noise_type == "normal":
+        hyperparams["action_noise"] = NormalActionNoise(
+            mean=np.zeros(trial.n_actions), sigma=noise_std * np.ones(trial.n_actions)
+        )
+
+    elif noise_type == "linear-normal":
+        steps_noise = trial.n_timesteps - 0.05 * trial.n_timesteps  # Last episodes should run without noise
+        hyperparams["action_noise"] = LinearNormalActionNoise(
+            mean=np.zeros(trial.n_actions),
+            sigma=noise_std * np.ones(trial.n_actions),
+            max_steps=steps_noise,
+        )
+
+    return hyperparams

@@ -8,7 +8,7 @@ from serl_sprl.sb3_contrib.algorithm_configs import TD3Config
 
 
 def main():
-    env_config = EMSEnvConfig(randomize_env=False)
+    env_config = EMSEnvConfig(randomize_env=True)
     proj_config = EMSProjConfig()
     if not (env_config.id in gym.envs.registry.keys()):
         from gymnasium.envs.registration import register
