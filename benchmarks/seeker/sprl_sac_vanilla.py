@@ -1,3 +1,5 @@
+import argparse
+
 import common
 import gymnasium as gym
 
@@ -7,7 +9,7 @@ from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig, SeekerProjC
 from serl_sprl.sb3_contrib.algorithm_configs import SACDiffProjConfig
 
 
-def main():
+def main(seeds: list):
     env_config = SeekerEnvConfig(randomize_env=True)
     proj_config = SeekerProjConfig()
 
@@ -30,7 +32,7 @@ def main():
         env_config=env_config,
         algorithm_config=algorithm_config,
         proj_config=proj_config,
-        seeds=common.get_seeds_sac(),
+        seeds=seeds,
         tag=path,
     )
     experiment.run_training(tags=["SPRL", "Seeker", "SAC", "Vanilla"])
@@ -38,4 +40,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seeds", type=list, default=common.get_seeds_sac(), required=False)
+    args, _ = parser.parse_known_args()
+    args = vars(args)
+    main(args["seeds"])

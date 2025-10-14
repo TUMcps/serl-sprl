@@ -9,7 +9,7 @@ from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig, SeekerProjC
 from serl_sprl.sb3_contrib.algorithm_configs import SACDiffProjConfig
 
 
-def main(penalty_factor: float):
+def main(penalty_factor: float, seeds: list):
     env_config = SeekerEnvConfig(randomize_env=True)
     proj_config = SeekerProjConfig()
 
@@ -32,7 +32,7 @@ def main(penalty_factor: float):
         env_config=env_config,
         algorithm_config=algorithm_config,
         proj_config=proj_config,
-        seeds=common.get_seeds_sac(),
+        seeds=seeds,
         tag=path,
     )
     experiment.run_training(tags=["SPRL", "Seeker", "SAC", "PSL"])
@@ -42,11 +42,12 @@ def main(penalty_factor: float):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--penalty_factor", type=float, default=None, required=False)
+    parser.add_argument("--seeds", type=list, default=common.get_seeds_sac(), required=False)
     args, _ = parser.parse_known_args()
     args = vars(args)
     if args["penalty_factor"] is not None:
-        main(args["penalty_factor"])
+        main(args["penalty_factor"], args["seeds"])
     else:
         penalty_factors = [0.1]
         for penalty_factor in penalty_factors:
-            main(penalty_factor)
+            main(penalty_factor, args["seeds"])
