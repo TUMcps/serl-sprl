@@ -187,6 +187,12 @@ class TD3Policy(BasePolicy):
         self.rollout = False
         self.last_tensor_action = None
 
+        # set env (needed for deployment)
+        self.env = None
+
+    def set_env(self, env) -> None:
+        self.env = env
+
     def set_rollout_mode(self, mode: bool) -> None:
         self.rollout = mode
 
@@ -312,7 +318,8 @@ class TD3Policy(BasePolicy):
             proj_loss = 0.0
             policy_projected = False
             if self.project_policy_action:
-                actions, proj_loss = self.project_actions(unsafe_actions, observation)
+                state = th.tensor([self.env.envs[0].get_wrapper_attr("state")], dtype=observation.dtype).to(self.device)
+                actions, proj_loss = self.project_actions(unsafe_actions, state)
             else:
                 actions = unsafe_actions
             if proj_loss > 1e-5:

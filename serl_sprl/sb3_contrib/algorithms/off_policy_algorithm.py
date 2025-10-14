@@ -596,6 +596,9 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
         # see issue #44
         if model.use_sde:
             model.policy.reset_noise()  # type: ignore[operator]
+
+        # set environment for deployment
+        model.policy.set_env(env)
         return model
 
     def _sample_action_with_projection(
