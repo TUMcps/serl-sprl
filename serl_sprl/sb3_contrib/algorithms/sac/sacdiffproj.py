@@ -127,7 +127,7 @@ class SACDiffProj(OffPolicyAlgorithmSafe):
             policy_kwargs["use_penalty_critic"] = use_penalty_critic
 
         replay_buffer_kwargs = replay_buffer_kwargs or {}
-        replay_buffer_kwargs["state_dim"] = env.envs[0].get_wrapper_attr("A_d").shape[0]
+        replay_buffer_kwargs["state_dim"] = env.envs[0].get_wrapper_attr("state").shape[0]
 
         super().__init__(
             policy=policy,

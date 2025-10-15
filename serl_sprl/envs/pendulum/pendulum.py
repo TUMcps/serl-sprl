@@ -93,7 +93,7 @@ class SimplePendulumEnv(gym.Env):
         self.state_constraints = state_constraints
         self.observation_space = spaces.Box(low=-obs_high, high=obs_high, dtype=self._dtype, seed=self.rnd_seed)
 
-        self.state = None
+        self.state = np.zeros(self.A_d.shape[0], dtype=self._dtype)
         self.viewer = None
         self._collision = False
 

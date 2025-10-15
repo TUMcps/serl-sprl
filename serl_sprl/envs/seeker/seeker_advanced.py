@@ -45,7 +45,6 @@ class SeekerEnvAdvanced(gym.Env):
         self.dim = dim
         self._dtype = dtype
         self.dt = dt
-        self.state = None
         self._num_obstacles = num_obstacles
         self.randomize = randomize_env
         self.remaining_retries = self._random_retries
@@ -256,6 +255,8 @@ class SeekerEnvAdvanced(gym.Env):
         if self._goal_reached():
             reward = self._goal_reward
             terminated = self._done_on_goal
+
+        self.state = self._get_obs()
 
         return self._get_obs(), reward, terminated, truncated, self._get_info()
 

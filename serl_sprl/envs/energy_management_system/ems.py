@@ -176,7 +176,7 @@ class EnergyManagementSystemEnv(gym.Env):
             dtype=self._dtype,
         )
 
-        self.state = None
+        self.state = np.zeros(self.A_d.shape[0], dtype=self._dtype)
         self.target_temp = 21.0
         self._last_action = None
 

@@ -109,6 +109,7 @@ class SeekerEnvPointMass(SeekerEnvAdvanced):
 
         obs_shape = 3 * dim + num_obstacles * (dim + 1)
         self.observation_space = gym.spaces.Box(low=-self._size, high=self._size, shape=(obs_shape,), dtype=self._dtype)
+        self.state = np.zeros(obs_shape, dtype=self._dtype)
 
         self._agent_velocity = np.zeros(dim, dtype=self._dtype)
         self._intended = self._agent_velocity.copy()
