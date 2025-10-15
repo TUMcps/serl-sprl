@@ -42,7 +42,7 @@ def main(penalty_factor: float, seeds: list):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--penalty_factor", type=float, default=None, required=False)
-    parser.add_argument("--seeds", type=list, default=common.get_seeds_sac(), required=False)
+    parser.add_argument("--seeds", type=common.parse_seeds, default=common.get_seeds_sac(), required=False)
     args, _ = parser.parse_known_args()
     args = vars(args)
     if args["penalty_factor"] is not None:

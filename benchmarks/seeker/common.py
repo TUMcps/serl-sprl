@@ -1,3 +1,5 @@
+import ast
+
 import numpy as np
 import torch.nn as nn
 
@@ -10,6 +12,19 @@ from serl_sprl.sb3_contrib.algorithm_configs import (
     TD3Hyperparameters,
 )
 from serl_sprl.sb3_contrib.noise import LinearNormalActionNoise
+
+
+def parse_seeds(seeds_str):
+    """Parse seeds argument from string to list of integers."""
+    try:
+        # Try to evaluate as a literal (e.g., "[1,2,3]")
+        return ast.literal_eval(seeds_str)
+    except (ValueError, SyntaxError):
+        # If that fails, try splitting by comma (e.g., "1,2,3")
+        try:
+            return [int(s.strip()) for s in seeds_str.split(",")]
+        except ValueError:
+            raise ValueError(f"Invalid seeds format: {seeds_str}. Use '[1,2,3]' or '1,2,3'")
 
 
 def get_num_total_timesteps():
