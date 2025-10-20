@@ -17,14 +17,23 @@ from serl_sprl.sb3_contrib.noise import LinearNormalActionNoise
 def parse_seeds(seeds_str):
     """Parse seeds argument from string to list of integers."""
     try:
-        # Try to evaluate as a literal (e.g., "[1,2,3]")
-        return ast.literal_eval(seeds_str)
+        # Try to evaluate as a literal (e.g., "[1,2,3]" or "7")
+        result = ast.literal_eval(seeds_str)
+
+        # If it's a single integer, wrap it in a list
+        if isinstance(result, int):
+            return [result]
+        elif isinstance(result, list):
+            return result
+        else:
+            raise ValueError(f"Invalid seeds format: {seeds_str}")
+
     except (ValueError, SyntaxError):
         # If that fails, try splitting by comma (e.g., "1,2,3")
         try:
             return [int(s.strip()) for s in seeds_str.split(",")]
         except ValueError:
-            raise ValueError(f"Invalid seeds format: {seeds_str}. Use '[1,2,3]' or '1,2,3'")
+            raise ValueError(f"Invalid seeds format: {seeds_str}. Use '[1,2,3]', '1,2,3', or '7'")
 
 
 def get_num_total_timesteps():

@@ -1,3 +1,5 @@
+import argparse
+
 import common
 import gymnasium as gym
 
@@ -7,7 +9,7 @@ from serl_sprl.envs.energy_management_system.ems import EMSEnvConfig, EMSProjCon
 from serl_sprl.sb3_contrib.algorithm_configs import TD3DiffProjConfig
 
 
-def main():
+def main(penalty_factor: float, seeds: list):
     env_config = EMSEnvConfig(randomize_env=True)
     proj_config = EMSProjConfig()
 
@@ -18,24 +20,34 @@ def main():
 
     algorithm_config = TD3DiffProjConfig(
         hyperparams=common.get_hyperparams_td3_diff_proj(
-            use_penalty_critic=False, use_per_sample_loss=False, penalty_factor=0.0
+            use_penalty_critic=True, use_per_sample_loss=False, penalty_factor=penalty_factor
         ),
         total_timesteps=common.get_num_total_timesteps(),
         policy_kwargs=common.get_policy_kwargs_td3(),
     )
-    path = "SPRL/EMS/TD3/Vanilla"
-    env_factory = EnvCreatorFactory(approach="sprl", improvement_strategy="none", env_id=env_config.id)
+    path = f"SPRL/EMS/TD3/PenaltyCritic/{penalty_factor}"
+    env_factory = EnvCreatorFactory(approach="sprl", improvement_strategy="penalty_critic", env_id=env_config.id)
     experiment = Experiment(
         env_factory=env_factory,
         env_config=env_config,
         algorithm_config=algorithm_config,
         proj_config=proj_config,
-        seeds=common.get_seeds_td3(),
+        seeds=seeds,
         tag=path,
     )
-    experiment.run_training(tags=["SPRL", "EMS", "TD3", "Vanilla"])
+    experiment.run_training(tags=["SPRL", "EMS", "TD3", "PenaltyCritic"])
     experiment.run_evaluation()
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--penalty_factor", type=float, default=None, required=False)
+    parser.add_argument("--seeds", type=common.parse_seeds, default=common.get_seeds_td3(), required=False)
+    args, _ = parser.parse_known_args()
+    args = vars(args)
+    if args["penalty_factor"] is not None:
+        main(args["penalty_factor"], args["seeds"])
+    else:
+        penalty_factors = [0.1]
+        for penalty_factor in penalty_factors:
+            main(penalty_factor, args["seeds"])
