@@ -1,11 +1,13 @@
 from stable_baselines3.a2c import A2C
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.noise import ActionNoise
+from stable_baselines3.ppo import PPO
 from stable_baselines3.sac import SAC
 from stable_baselines3.td3 import TD3
 
 from serl_sprl.envs.configs import BaseModel
 from serl_sprl.sb3_contrib.algorithms.a2c.a2cdiffproj import A2CDiffProj
+from serl_sprl.sb3_contrib.algorithms.ppo.ppodiffproj import PPODiffProj
 from serl_sprl.sb3_contrib.algorithms.sac.sacdiffproj import SACDiffProj
 from serl_sprl.sb3_contrib.algorithms.td3.td3diffproj import TD3DiffProj
 
@@ -72,6 +74,38 @@ class A2CConfig(BaseModel):
 class A2CDiffProjConfig(A2CConfig):
     algorithm: BaseAlgorithm = A2CDiffProj
     hyperparams: A2CDiffProjHyperparameters
+
+
+class PPOHyperparameters(BaseModel):
+    learning_rate: float
+    n_steps: int
+    ent_coef: float
+    gamma: float
+    gae_lambda: float
+    batch_size: int
+    clip_range: float
+    n_epochs: int = 10
+    normalize_advantage: bool = False
+    use_sde: bool = True
+
+
+class PPODiffProjHyperparameters(PPOHyperparameters):
+    use_penalty_critic: bool
+    use_per_sample_loss: bool
+    penalty_factor: float = 0.0
+
+
+class PPOConfig(BaseModel):
+    total_timesteps: int
+    policy_kwargs: dict
+    hyperparams: PPOHyperparameters
+    algorithm: BaseAlgorithm = PPO
+    policy: str = "MlpPolicy"
+
+
+class PPODiffProjConfig(PPOConfig):
+    algorithm: BaseAlgorithm = PPODiffProj
+    hyperparams: PPODiffProjHyperparameters
 
 
 class TD3Config(BaseModel):

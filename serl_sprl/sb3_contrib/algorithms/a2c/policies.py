@@ -299,11 +299,12 @@ class ActorCriticPolicy(BasePolicy):
         log_prob = distribution.log_prob(actions)
         actions = actions.reshape((-1, *self.action_space.shape))  # type: ignore[misc]
         # project sampled actions
-        features_array = features.detach().cpu().numpy()
+        features.detach().cpu().numpy()
         actions_array = actions.detach().cpu().numpy()
         self.last_unsafe_actions = deepcopy(actions_array)
         for i in range(len(obs)):
-            safe_actions = self.safeguard.project_action(features_array[i], actions_array[i])
+            safe_actions = self.safeguard.project_policy_action(features[i], actions[i])
+            safe_actions = safe_actions.detach().cpu().numpy()
             action_distance = np.linalg.norm(safe_actions - actions_array[i], 2)
             punishment = -(action_distance**2) * self._penalty_factor
             if self.use_penalty_critic:
