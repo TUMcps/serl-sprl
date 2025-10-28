@@ -9,7 +9,7 @@ from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig, SeekerProjC
 from serl_sprl.sb3_contrib.algorithm_configs import PPODiffProjConfig
 
 
-def main(penalty_factor: float):
+def main(penalty_factor: float, seeds: list):
     env_config = SeekerEnvConfig(randomize_env=True)
     proj_config = SeekerProjConfig()
 
@@ -32,7 +32,7 @@ def main(penalty_factor: float):
         env_config=env_config,
         algorithm_config=algorithm_config,
         proj_config=proj_config,
-        seeds=common.get_seeds_ppo(),
+        seeds=seeds,
         tag=path,
     )
     experiment.run_training(tags=["SPRL", "Seeker", "PPO", "PSL"])

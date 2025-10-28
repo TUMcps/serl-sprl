@@ -1,3 +1,5 @@
+import argparse
+
 import common
 import gymnasium as gym
 
@@ -36,6 +38,14 @@ def main(penalty_factor: float):
 
 
 if __name__ == "__main__":
-    penalty_factors = [0.1, 0.5, 1.0, 2.0]
-    for penalty_factor in penalty_factors:
-        main(penalty_factor)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--penalty_factor", type=float, default=None, required=False)
+    parser.add_argument("--seeds", type=common.parse_seeds, default=common.get_seeds_ppo(), required=False)
+    args, _ = parser.parse_known_args()
+    args = vars(args)
+    if args["penalty_factor"] is not None:
+        main(args["penalty_factor"], args["seeds"])
+    else:
+        penalty_factors = [0.1]
+        for penalty_factor in penalty_factors:
+            main(penalty_factor, args["seeds"])

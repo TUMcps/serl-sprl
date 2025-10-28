@@ -9,7 +9,7 @@ from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig, SeekerProjC
 from serl_sprl.sb3_contrib.algorithm_configs import PPODiffProjConfig
 
 
-def main(penalty_factor: float):
+def main(penalty_factor: float, seeds: list):
     env_config = SeekerEnvConfig(randomize_env=True)
     proj_config = SeekerProjConfig()
 
