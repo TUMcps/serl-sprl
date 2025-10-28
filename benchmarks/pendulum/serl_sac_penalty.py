@@ -1,0 +1,41 @@
+import common
+import gymnasium as gym
+
+from serl_sprl.benchmarking.base import Experiment
+from serl_sprl.benchmarking.environments import EnvCreatorFactory
+from serl_sprl.envs.pendulum.pendulum import PendulumEnvConfig, PendulumProjConfig
+from serl_sprl.sb3_contrib.algorithm_configs import SACConfig
+
+
+def main(penalty_factor: float):
+    env_config = PendulumEnvConfig(randomize_env=True)
+    proj_config = PendulumProjConfig()
+    proj_config.penalty_factor = penalty_factor
+    if not (env_config.id in gym.envs.registry.keys()):
+        from gymnasium.envs.registration import register
+
+        register(id=env_config.id, entry_point="serl_sprl.envs.pendulum:SimplePendulumEnv")
+
+    algorithm_config = SACConfig(
+        hyperparams=common.get_hyperparams_sac(),
+        total_timesteps=common.get_num_total_timesteps(),
+        policy_kwargs=common.get_policy_kwargs_sac(),
+    )
+    path = f"SERL/Pendulum/SAC/Penalty/{penalty_factor}"
+    env_factory = EnvCreatorFactory(approach="serl", improvement_strategy="penalty", env_id=env_config.id)
+    experiment = Experiment(
+        env_factory=env_factory,
+        env_config=env_config,
+        algorithm_config=algorithm_config,
+        proj_config=proj_config,
+        seeds=common.get_seeds_sac(),
+        tag=path,
+    )
+    experiment.run_training(tags=["SERL", "Pendulum", "SAC", "Penalty"])
+    experiment.run_evaluation()
+
+
+if __name__ == "__main__":
+    penalty_factors = [0.1, 0.5, 1.0, 2.0]
+    for penalty_factor in penalty_factors:
+        main(penalty_factor)
