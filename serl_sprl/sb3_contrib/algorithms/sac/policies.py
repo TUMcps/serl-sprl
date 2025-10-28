@@ -293,6 +293,9 @@ class SACPolicy(BasePolicy):
         self.rollout = False
         self.last_tensor_action = None
 
+    def set_env(self, env) -> None:
+        self.env = env
+
     def set_rollout_mode(self, mode: bool) -> None:
         self.rollout = mode
 
