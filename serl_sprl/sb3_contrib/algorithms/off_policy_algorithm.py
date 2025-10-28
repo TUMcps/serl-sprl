@@ -530,10 +530,13 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
             device=device,
             _init_setup_model=False,  # type: ignore[call-arg]
         )
+        replay_buffer_kwargs = model.replay_buffer_kwargs.copy()
 
         # load parameters
         model.__dict__.update(data)
         model.__dict__.update(kwargs)
+        if model.replay_buffer_kwargs == {}:
+            model.replay_buffer_kwargs = replay_buffer_kwargs
         model._setup_model()
 
         try:
