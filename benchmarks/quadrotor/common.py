@@ -5,6 +5,8 @@ from stable_baselines3.common.noise import NormalActionNoise
 from serl_sprl.sb3_contrib.algorithm_configs import (
     A2CDiffProjHyperparameters,
     A2CHyperparameters,
+    PPODiffProjHyperparameters,
+    PPOHyperparameters,
     SACDiffProjHyperparameters,
     SACHyperparameters,
     TD3DiffProjHyperparameters,
@@ -43,6 +45,10 @@ def get_seeds_a2c():
     return [1, 2, 3, 4, 5, 6, 7]
 
 
+def get_seeds_ppo():
+    return [1, 2, 3, 4, 5, 6, 7]
+
+
 def get_num_total_timesteps():
     return 200000
 
@@ -62,6 +68,10 @@ def get_policy_kwargs_sac():
 
 def get_policy_kwargs_a2c():
     return {"net_arch": [32, 32], "activation_fn": nn.ReLU, "log_std_init": -1.141665217419653, "squash_output": True}
+
+
+def get_policy_kwargs_ppo():
+    return {"net_arch": [32, 32], "activation_fn": nn.ReLU, "log_std_init": -1, "squash_output": True}
 
 
 def get_hyperparams_a2c():
@@ -110,6 +120,35 @@ def get_hyperparams_a2c_diff_proj(use_penalty_critic: bool, use_per_sample_loss:
         gae_lambda=0.9,
         vf_coef=0.4,
         gamma=0.9,
+        use_penalty_critic=use_penalty_critic,
+        use_per_sample_loss=use_per_sample_loss,
+        penalty_factor=penalty_factor,
+    )
+
+
+def get_hyperparams_ppo():
+    return PPOHyperparameters(
+        batch_size=32,
+        learning_rate=1e-4,
+        ent_coef=0.0,
+        n_steps=3 * 32,
+        gae_lambda=0.9,
+        gamma=0.9,
+        clip_range=0.1,
+        n_epochs=5,
+    )
+
+
+def get_hyperparams_ppo_diff_proj(use_penalty_critic: bool, use_per_sample_loss: bool, penalty_factor: float):
+    return PPODiffProjHyperparameters(
+        batch_size=32,
+        learning_rate=1e-4,
+        ent_coef=0.0,
+        n_steps=3 * 32,
+        gae_lambda=0.9,
+        gamma=0.9,
+        clip_range=0.1,
+        n_epochs=5,
         use_penalty_critic=use_penalty_critic,
         use_per_sample_loss=use_per_sample_loss,
         penalty_factor=penalty_factor,
