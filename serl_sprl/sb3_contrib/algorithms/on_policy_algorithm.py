@@ -201,7 +201,7 @@ class OnPolicyAlgorithm(BaseAlgorithm):
             new_obs, rewards, dones, infos = env.step(clipped_actions)
 
             for idx, reward in enumerate(rewards):
-                reward += getattr(self.policy, "last_punishments")[idx]
+                rewards[idx] = reward + getattr(self.policy, "last_punishments")[idx]
                 infos[idx]["projection"]["policy_projected"] = self.policy.last_projected[idx]
 
             self.num_timesteps += env.num_envs
