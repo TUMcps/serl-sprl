@@ -47,7 +47,7 @@ class Experiment:
         self.seeds = seeds
 
         self.seeds = seeds
-        self.n_runs = len(self.seeds)
+        self.n_runs = 7
         self.device = device
         os.makedirs(self.model_dir, exist_ok=True)
 
@@ -89,7 +89,7 @@ class Experiment:
             # Train model
             model.learn(
                 total_timesteps=self.algorithm_config.get("total_timesteps", 100000),
-                callback=TrainSafetyCallback(model_save_path=self.model_dir + str(run + 1)),
+                callback=TrainSafetyCallback(model_save_path=self.model_dir + str(seed)),
                 log_interval=1,
                 progress_bar=True,
             )
@@ -117,6 +117,7 @@ class Experiment:
                 # Check if deployment results for this config exist
                 if os.path.exists(self.results_dir + f"/{deployment_approach}/_{i}"):
                     if len(os.listdir(self.results_dir + f"/{deployment_approach}/_{i}")) != 0:
+
                         raise ValueError(
                             f"Results for {deployment_approach} deployment and run {i} already exist. \
                             Please remove them before running evaluation again."
