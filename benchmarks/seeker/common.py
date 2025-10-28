@@ -160,10 +160,10 @@ def get_hyperparams_a2c_diff_proj(use_penalty_critic: bool, use_per_sample_loss:
 
 def get_hyperparams_ppo():
     return PPOHyperparameters(
-        batch_size=16,
-        learning_rate=1e-3,
+        batch_size=32,
+        learning_rate=1e-4,
         ent_coef=0.0,
-        n_steps=16,
+        n_steps=3 * 32,
         gae_lambda=0.9,
         gamma=0.9,
         clip_range=0.1,
@@ -173,10 +173,10 @@ def get_hyperparams_ppo():
 
 def get_hyperparams_ppo_diff_proj(use_penalty_critic: bool, use_per_sample_loss: bool, penalty_factor: float):
     return PPODiffProjHyperparameters(
-        batch_size=16,
-        learning_rate=1e-3,
+        batch_size=32,
+        learning_rate=1e-4,
         ent_coef=0.0,
-        n_steps=16,
+        n_steps=3 * 32,
         gae_lambda=0.9,
         gamma=0.9,
         clip_range=0.1,
