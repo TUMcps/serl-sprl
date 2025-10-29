@@ -32,7 +32,7 @@ def main(penalty_factor: float, seeds: list):
         env_config=env_config,
         algorithm_config=algorithm_config,
         proj_config=proj_config,
-        seeds=common.get_seeds_ppo(),
+        seeds=seeds,
         tag=path,
     )  # the seeds are legacy code from previous experiments
     experiment.run_training(tags=["SPRL", "Seeker", "PPO", "PenaltyCritic"])
