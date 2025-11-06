@@ -9,11 +9,12 @@ from stable_baselines3.common.type_aliases import GymEnv, MaybeCallback, Schedul
 from stable_baselines3.common.utils import FloatSchedule, explained_variance
 from torch.nn import functional as F
 
-from serl_sprl.sb3_contrib.algorithms.a2c.policies import ActorCriticPolicy
 from serl_sprl.sb3_contrib.algorithms.on_policy_algorithm import OnPolicyAlgorithm
+from serl_sprl.sb3_contrib.algorithms.ppo.policies import ActorCriticPolicy
 
 # from stable_baselines3.common.buffers import RolloutBuffer
 from serl_sprl.sb3_contrib.buffers import RolloutBufferSafe
+from serl_sprl.sb3_contrib.helpers import get_buffer_dtype, setup_dtype
 
 SelfPPO = TypeVar("SelfPPO", bound="PPODiffProj")
 
@@ -110,8 +111,19 @@ class PPODiffProj(OnPolicyAlgorithm):
         use_penalty_critic: bool = False,
         use_per_sample_loss: bool = False,
         penalty_factor: float = 0.0,
+        # Add dtype parameter
+        dtype: Union[str, th.dtype, None] = None,
         _init_setup_model: bool = True,
     ):
+        # Setup dtype before calling parent constructor
+        torch_dtype, numpy_dtype = setup_dtype(dtype)
+        buffer_dtype = get_buffer_dtype()
+
+        # Configure rollout buffer kwargs to use proper dtype
+        if rollout_buffer_kwargs is None:
+            rollout_buffer_kwargs = {}
+        rollout_buffer_kwargs["dtype"] = buffer_dtype
+
         if policy_kwargs is not None:
             policy_kwargs["use_penalty_critic"] = use_penalty_critic
             policy_kwargs["use_per_sample_loss"] = use_per_sample_loss
@@ -224,11 +236,16 @@ class PPODiffProj(OnPolicyAlgorithm):
             # Do a complete pass on the rollout buffer
             for rollout_data in self.rollout_buffer.get(self.batch_size):
                 actions = rollout_data.actions
+                safe_actions = rollout_data.safe_actions
+
                 if isinstance(self.action_space, spaces.Discrete):
                     # Convert discrete action from float to long
                     actions = rollout_data.actions.long().flatten()
 
-                values, log_prob, entropy, proj_loss = self.policy.evaluate_actions(rollout_data.observations, actions)
+                values, log_prob, entropy, proj_loss = self.policy.evaluate_actions(
+                    rollout_data.observations, actions, safe_actions
+                )
+
                 values = values.flatten()
                 # Normalize advantage
                 advantages = rollout_data.advantages
@@ -237,9 +254,7 @@ class PPODiffProj(OnPolicyAlgorithm):
                     advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
                 # ratio between old and new policy, should be one at the first iteration
-                # ToDo: Adjust depending on whether the action was projected (should become obvious from proj_loss)
-                # ratio = th.exp(log_prob - rollout_data.old_log_prob)
-                ratio = th.where(proj_loss > 1e-5, th.ones_like(log_prob), th.exp(log_prob - rollout_data.old_log_prob))
+                ratio = th.exp(log_prob - rollout_data.old_log_prob)
 
                 # clipped surrogate loss
                 policy_loss_1 = advantages * ratio

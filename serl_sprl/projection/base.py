@@ -120,7 +120,7 @@ class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
         self.prob, self.u_rl_p, self.c_safe, self.G_safe, self.u = create_problem_safe_action_set(
             self.dummy_safe_action_set.c, self.dummy_safe_action_set.G
         )
-        self.current_safe_action_set = None
+        self.current_safe_action_set = self.dummy_safe_action_set
 
     def is_action_safe(self, state: np.ndarray, action: np.ndarray) -> bool:
         info = self.env.unwrapped.get_info()
@@ -138,14 +138,30 @@ class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
         safe_action = self.u.value
         return safe_action
 
-    def project_policy_action(self, state: th.Tensor, mean_actions: th.Tensor) -> th.Tensor:
+    def project_policy_action(self, obs: th.Tensor, mean_actions: th.Tensor) -> th.Tensor:
         # Project the action using the projection layer
         info = self.env.unwrapped.get_info()
-        obs = self.env.unwrapped.get_obs()
-        safe_action_set = self.safe_set_calculator.compute_input_set(obs, info)
-        c_safe_tensor = th.tensor(safe_action_set.c).flatten()
-        G_safe_tensor = th.tensor(safe_action_set.G)
+        c_safe_tensors = []
+        G_safe_tensors = []
+        if len(obs.shape) == 1:
+            safe_action_set = self.safe_set_calculator.compute_input_set(obs.detach().cpu().numpy(), info)
+            self.current_safe_action_set = safe_action_set
+            c_safe_tensor = th.tensor(safe_action_set.c).flatten()
+            G_safe_tensor = th.tensor(safe_action_set.G)
+            c_safe_tensors.append(c_safe_tensor)
+            G_safe_tensors.append(G_safe_tensor)
+        else:
+            # Cannot do this in parallel yet as cvxpy does not support batch solving
+            for o in obs:
+                safe_action_set = self.safe_set_calculator.compute_input_set(o.detach().cpu().numpy(), info)
+                self.current_safe_action_set = safe_action_set
+                c_safe_tensor = th.tensor(safe_action_set.c).flatten()
+                G_safe_tensor = th.tensor(safe_action_set.G)
+                c_safe_tensors.append(c_safe_tensor)
+                G_safe_tensors.append(G_safe_tensor)
 
+        c_safe_tensor = th.stack(c_safe_tensors)
+        G_safe_tensor = th.stack(G_safe_tensors)
         safe_mean_actions = self.projection_layer_zono(
             mean_actions, c_safe_tensor.to(self.device), G_safe_tensor.to(self.device)
         )[0]

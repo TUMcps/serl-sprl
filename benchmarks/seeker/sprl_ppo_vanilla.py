@@ -1,14 +1,18 @@
 import common
 import gymnasium as gym
+import numpy as np
+import torch as th
 
 from serl_sprl.benchmarking.base import Experiment
 from serl_sprl.benchmarking.environments import EnvCreatorFactory
 from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig, SeekerProjConfig
 from serl_sprl.sb3_contrib.algorithm_configs import PPODiffProjConfig
 
+th.set_default_dtype(th.float64)
+
 
 def main():
-    env_config = SeekerEnvConfig(randomize_env=True)
+    env_config = SeekerEnvConfig(randomize_env=True, dtype=np.float64)
     proj_config = SeekerProjConfig()
 
     if not (env_config.id in gym.envs.registry.keys()):

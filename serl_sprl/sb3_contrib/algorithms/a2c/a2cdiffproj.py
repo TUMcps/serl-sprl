@@ -159,6 +159,7 @@ class A2CDiffProj(OnPolicyAlgorithm):
 
         # This will only loop once (get all data in one go)
         for rollout_data in self.rollout_buffer.get(batch_size=None):
+            # According to Gros et al, we use the unsafe actions for the policy update
             actions = rollout_data.actions
             if isinstance(self.action_space, spaces.Discrete):
                 # Convert discrete action from float to long
