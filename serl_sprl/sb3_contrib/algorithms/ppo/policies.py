@@ -485,7 +485,7 @@ class ActorCriticPolicy(BasePolicy):
                 probability_mass = compute_gaussian_boundary_mass_torch(
                     mu=distribution.distribution.mean,
                     Sigma=distribution.distribution.stddev**2,
-                    boundary_points=th.Tensor(safe_actions.reshape(1, safe_actions.shape[0])),
+                    boundary_points=th.Tensor(safe_actions.reshape(1, -1)),
                     normals=th.Tensor(normal),
                 )
                 # This seems to be numerically unstable - to be investigated
@@ -600,7 +600,9 @@ class ActorCriticPolicy(BasePolicy):
         log_prob = distribution.log_prob(actions)
         # If projected, compute cumulative mass at boundary point
         projected_mask = th.norm(safe_actions - actions, p=2, dim=1) >= 1e-4
-        outward_normals = (actions - safe_actions) / th.norm(actions - safe_actions, p=2, dim=1, keepdim=True)
+        action_distance = th.norm(actions - safe_actions, p=2, dim=1, keepdim=True)
+        outward_normals = (actions - safe_actions) / action_distance
+        outward_normals = th.where(action_distance < 1e-6, th.ones_like(outward_normals), outward_normals)
         boundary_mass = compute_gaussian_boundary_mass_torch(
             mu=distribution.distribution.mean,
             Sigma=distribution.distribution.stddev**2,
