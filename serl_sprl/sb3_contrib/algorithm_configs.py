@@ -1,3 +1,4 @@
+import stable_baselines3.common.preprocessing as preprocessing
 from stable_baselines3.a2c import A2C
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.noise import ActionNoise
@@ -6,10 +7,17 @@ from stable_baselines3.sac import SAC
 from stable_baselines3.td3 import TD3
 
 from serl_sprl.envs.configs import BaseModel
+from serl_sprl.sb3_contrib.helpers import patch_after_imports, preprocess_obs_float64
+
+# Apply the patch
+preprocessing.preprocess_obs = preprocess_obs_float64
+
 from serl_sprl.sb3_contrib.algorithms.a2c.a2cdiffproj import A2CDiffProj
 from serl_sprl.sb3_contrib.algorithms.ppo.ppodiffproj import PPODiffProj
 from serl_sprl.sb3_contrib.algorithms.sac.sacdiffproj import SACDiffProj
 from serl_sprl.sb3_contrib.algorithms.td3.td3diffproj import TD3DiffProj
+
+patch_after_imports()
 
 
 class SACHyperparameters(BaseModel):

@@ -83,23 +83,26 @@ class RolloutBufferSafe(BaseBuffer):
         gae_lambda: float = 1,
         gamma: float = 0.99,
         n_envs: int = 1,
+        dtype: np.dtype = np.float32,  # Add dtype parameter
     ):
         super().__init__(buffer_size, observation_space, action_space, device, n_envs=n_envs)
         self.gae_lambda = gae_lambda
         self.gamma = gamma
+        self._dtype = dtype  # Store the dtype
         self.generator_ready = False
         self.reset()
 
     def reset(self) -> None:
-        self.observations = np.zeros((self.buffer_size, self.n_envs, *self.obs_shape), dtype=np.float32)
-        self.safe_actions = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=np.float32)
-        self.actions = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=np.float32)
-        self.rewards = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
-        self.returns = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
-        self.episode_starts = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
-        self.values = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
-        self.log_probs = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
-        self.advantages = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
+        # Use self._dtype instead of hardcoded np.float32
+        self.observations = np.zeros((self.buffer_size, self.n_envs, *self.obs_shape), dtype=self._dtype)
+        self.safe_actions = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=self._dtype)
+        self.actions = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=self._dtype)
+        self.rewards = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
+        self.returns = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
+        self.episode_starts = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
+        self.values = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
+        self.log_probs = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
+        self.advantages = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
         self.generator_ready = False
         super().reset()
 
@@ -122,13 +125,13 @@ class RolloutBufferSafe(BaseBuffer):
         :param last_values: state value estimation for the last step (one for each env)
         :param dones: if the last step was a terminal step (one bool for each env).
         """
-        # Convert to numpy
-        last_values = last_values.clone().cpu().numpy().flatten()  # type: ignore[assignment]
+        # Convert to numpy with proper dtype
+        last_values = last_values.clone().cpu().numpy().astype(self._dtype).flatten()  # type: ignore[assignment]
 
         last_gae_lam = 0
         for step in reversed(range(self.buffer_size)):
             if step == self.buffer_size - 1:
-                next_non_terminal = 1.0 - dones.astype(np.float32)
+                next_non_terminal = 1.0 - dones.astype(self._dtype)
                 next_values = last_values
             else:
                 next_non_terminal = 1.0 - self.episode_starts[step + 1]
@@ -172,15 +175,19 @@ class RolloutBufferSafe(BaseBuffer):
 
         # Reshape to handle multi-dim and discrete action spaces, see GH #970 #1392
         action = action.reshape((self.n_envs, self.action_dim))
-        safe_action = action.reshape((self.n_envs, self.action_dim))
+        safe_action = safe_action.reshape((self.n_envs, self.action_dim))
 
-        self.observations[self.pos] = np.array(obs)
-        self.safe_actions[self.pos] = np.array(safe_action)
-        self.actions[self.pos] = np.array(action)
-        self.rewards[self.pos] = np.array(reward)
-        self.episode_starts[self.pos] = np.array(episode_start)
-        self.values[self.pos] = value.clone().cpu().numpy().flatten()
-        self.log_probs[self.pos] = log_prob.clone().cpu().numpy()
+        # Store with explicit dtype conversion
+        self.observations[self.pos] = np.array(obs, dtype=self._dtype)
+        self.safe_actions[self.pos] = np.array(safe_action, dtype=self._dtype)
+        self.actions[self.pos] = np.array(action, dtype=self._dtype)
+        self.rewards[self.pos] = np.array(reward, dtype=self._dtype)
+        self.episode_starts[self.pos] = np.array(episode_start, dtype=self._dtype)
+
+        # Convert tensor values to numpy with proper dtype
+        self.values[self.pos] = value.clone().cpu().numpy().astype(self._dtype).flatten()
+        self.log_probs[self.pos] = log_prob.clone().cpu().numpy().astype(self._dtype)
+
         self.pos += 1
         if self.pos == self.buffer_size:
             self.full = True
@@ -200,6 +207,7 @@ class RolloutBufferSafe(BaseBuffer):
                 "returns",
             ]
 
+            # Swap and flatten standard tensors
             for tensor in _tensor_names:
                 self.__dict__[tensor] = self.swap_and_flatten(self.__dict__[tensor])
             self.generator_ready = True
@@ -227,7 +235,17 @@ class RolloutBufferSafe(BaseBuffer):
             self.advantages[batch_inds].flatten(),
             self.returns[batch_inds].flatten(),
         )
-        return RolloutBufferSamplesSafe(*tuple(map(self.to_torch, data)))
+
+        # Convert all data to torch tensors with proper dtype
+        torch_data = []
+        for array in data:
+            tensor = self.to_torch(array)
+            # Convert to the current PyTorch default dtype
+            if tensor.dtype != th.get_default_dtype():
+                tensor = tensor.to(dtype=th.get_default_dtype())
+            torch_data.append(tensor)
+
+        return RolloutBufferSamplesSafe(*torch_data)
 
 
 class ReplayBufferSafe(BaseBuffer):
