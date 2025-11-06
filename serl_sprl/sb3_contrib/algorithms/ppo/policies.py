@@ -471,7 +471,9 @@ class ActorCriticPolicy(BasePolicy):
         actions_array = actions.detach().cpu().numpy()
         self.last_unsafe_actions = deepcopy(actions_array)
         for i in range(len(obs)):
-            safe_actions = self.safeguard.project_policy_action(features[i], actions[i])[0]
+            safe_actions = self.safeguard.project_policy_action(features[i], actions[i])
+            if len(safe_actions.shape) == 2:
+                safe_actions = safe_actions.squeeze(0)
             safe_actions = safe_actions.detach().cpu().numpy()
             action_distance = np.linalg.norm(safe_actions - actions_array[i], 2)
             punishment = -(action_distance**2) * self._penalty_factor
