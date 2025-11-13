@@ -23,6 +23,7 @@ from stable_baselines3.common.type_aliases import PyTorchObs, Schedule
 from torch import nn
 
 from serl_sprl.projection.base import BaseProjectionSafeguard
+from serl_sprl.sb3_contrib.helpers import compute_gaussian_boundary_mass_torch
 
 
 class ActorCriticPolicy(BasePolicy):
@@ -309,8 +310,17 @@ class ActorCriticPolicy(BasePolicy):
             punishment = -(action_distance**2) * self._penalty_factor
             if self.use_penalty_critic:
                 punishments[i] = punishment
-            if action_distance > 1e-5:
+            if action_distance > 1e-4:
+                normal = (actions_array[i] - safe_actions) / action_distance
                 policy_projected[i] = True
+                probability_mass = compute_gaussian_boundary_mass_torch(
+                    mu=distribution.distribution.mean,
+                    Sigma=distribution.distribution.stddev**2,
+                    boundary_points=th.Tensor(safe_actions.reshape(1, -1)),
+                    normals=th.Tensor(normal),
+                )
+                log_prob[i] = th.log(probability_mass)
+
             actions[i, :] = th.Tensor(safe_actions)
         self.last_punishments = punishments
         self.last_projected = policy_projected
@@ -386,7 +396,7 @@ class ActorCriticPolicy(BasePolicy):
         return self.get_distribution(observation).get_actions(deterministic=deterministic)
 
     def evaluate_actions(
-        self, obs: PyTorchObs, actions: th.Tensor
+        self, obs: PyTorchObs, actions: th.Tensor, safe_actions: Optional[th.Tensor] = None
     ) -> Tuple[th.Tensor, th.Tensor, Optional[th.Tensor], Optional[th.Tensor]]:
         """
         Evaluate actions according to the current policy,
@@ -407,9 +417,29 @@ class ActorCriticPolicy(BasePolicy):
             latent_vf = self.mlp_extractor.forward_critic(vf_features)
         distribution, projection_loss = self._get_action_dist_from_latent(latent_pi, obs)
         log_prob = distribution.log_prob(actions)
+        # If projected, compute cumulative mass at boundary point
+        projected_mask = th.norm(safe_actions - actions, p=2, dim=1) >= 1e-4
+        action_distance = th.norm(actions - safe_actions, p=2, dim=1, keepdim=True)
+        outward_normals = (actions - safe_actions) / action_distance
+        outward_normals = th.where(action_distance < 1e-6, th.ones_like(outward_normals), outward_normals)
+        boundary_mass = compute_gaussian_boundary_mass_torch(
+            mu=distribution.distribution.mean,
+            Sigma=distribution.distribution.stddev**2,
+            boundary_points=safe_actions,
+            normals=outward_normals,
+        )
+        # This seems to be numerically unstable - to be investigated
+        # intersection_points = compute_intersection_points_2d(safe_actions, outward_normals, limit=5.0)
+        # boundary_mass = independent_gaussian_ray_integral(
+        #     distribution.distribution.mean,
+        #     distribution.distribution.stddev**2,
+        #     safe_actions,
+        #     intersection_points
+        # )
+        hybrid_log_prob = th.where(projected_mask, th.log(boundary_mass), log_prob)
         values = self.value_net(latent_vf)
         entropy = distribution.entropy()
-        return values, log_prob, entropy, projection_loss
+        return values, hybrid_log_prob, entropy, projection_loss
 
     def get_distribution(self, obs: PyTorchObs) -> Distribution:
         """

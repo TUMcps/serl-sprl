@@ -161,11 +161,14 @@ class A2CDiffProj(OnPolicyAlgorithm):
         for rollout_data in self.rollout_buffer.get(batch_size=None):
             # According to Gros et al, we use the unsafe actions for the policy update
             actions = rollout_data.actions
+            safe_actions = rollout_data.safe_actions
             if isinstance(self.action_space, spaces.Discrete):
                 # Convert discrete action from float to long
                 actions = actions.long().flatten()
 
-            values, log_prob, entropy, proj_loss = self.policy.evaluate_actions(rollout_data.observations, actions)
+            values, log_prob, entropy, proj_loss = self.policy.evaluate_actions(
+                rollout_data.observations, actions, safe_actions
+            )
             values = values.flatten()
 
             # Normalize advantage (not present in the original implementation)

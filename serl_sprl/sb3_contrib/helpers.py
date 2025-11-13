@@ -1,9 +1,181 @@
-import torch as th
-import numpy as np
-from stable_baselines3.common.preprocessing import is_image_space
-from gymnasium import spaces
-from torch.nn import functional as F
 from typing import Union
+
+import numpy as np
+import torch as th
+from gymnasium import spaces
+from stable_baselines3.common.preprocessing import is_image_space
+from torch import Tensor
+from torch.nn import functional as F
+from torch.special import ndtr
+
+
+def compute_intersection_points_2d(boundary_points: Tensor, outward_normals: Tensor, limit: float = 1) -> Tensor:
+    """
+    Compute intersection points of the boundary normals with the action space boundaries at +-1 in each dimension.
+    """
+    t_x = (limit - th.abs(boundary_points[:, 0])) / th.abs(outward_normals[:, 0])
+    t_y = (limit - th.abs(boundary_points[:, 1])) / th.abs(outward_normals[:, 1])
+    t = th.min(t_x, t_y)
+    intersection_points = boundary_points + outward_normals * t.unsqueeze(1)
+    return intersection_points
+
+
+def independent_gaussian_ray_integral(
+    mu: Tensor, sigma: Tensor, boundary_points: Tensor, intersection_points: Tensor
+) -> Tensor:
+    """
+    Compute the line integral of an independent Gaussian distribution along a ray.
+    Parameters:
+    -----------
+    mu : Tensor, shape (batch_size, d)
+        Mean vector(s) of the Gaussian distribution
+    sigma : Tensor, shape (batch_size, d)
+        variance of the Gaussian distribution in each independent dimension
+    boundary_points : Tensor, shape (batch_size, 2)
+        Boundary points of the action space
+    intersection_points : Tensor, shape (batch_size, 2)
+        Intersection points of the action space
+
+    Returns:
+    --------
+    integral : Tensor, shape (...)
+        The value of the line integral ∫ f(u(t)) dt
+    """
+    # first dimension:
+    int_0 = th.abs(
+        ndtr((intersection_points[:, 0] - mu[:, 0]) / th.sqrt(sigma[:, 0]))
+        - ndtr((boundary_points[:, 0] - mu[:, 0]) / th.sqrt(sigma[:, 0]))
+    )
+    # second dimension:
+    int_1 = th.abs(
+        ndtr((intersection_points[:, 1] - mu[:, 1]) / th.sqrt(sigma[:, 1]))
+        - ndtr((boundary_points[:, 1] - mu[:, 1]) / th.sqrt(sigma[:, 1]))
+    )
+    return int_0 * int_1
+
+
+def gaussian_ray_integral_torch(
+    mu: Tensor, Sigma: Tensor, start_point: Tensor, direction: Tensor, t_max: float = 10.0
+) -> Tensor:
+    """
+    Compute the line integral of a multivariate Gaussian distribution along a ray using PyTorch.
+
+    Parameters:
+    -----------
+    mu : Tensor, shape (..., d)
+        Mean vector(s) of the Gaussian distribution
+    Sigma : Tensor, shape (..., d, d)
+        Covariance matrix/matrices of the Gaussian distribution
+    start_point : Tensor, shape (..., d)
+        Starting point(s) of the ray
+    direction : Tensor, shape (..., d)
+        Direction vector(s) of the ray (will be normalized)
+    t_max : float
+        Maximum parameter value for integration (ray goes from t=0 to t=t_max)
+
+    Returns:
+    --------
+    integral : Tensor, shape (...)
+        The value of the line integral ∫_0^{t_max} f(start_point + t*direction) dt
+    """
+
+    # Ensure tensors are on the same device
+    device = mu.device
+    mu = mu.to(device)
+    Sigma = Sigma.to(device)
+    start_point = start_point.to(device)
+    direction = direction.to(device)
+
+    # Get dimensions
+    d = mu.shape[-1]
+
+    # Compute the inverse and determinant of Sigma
+    Sigma_inv = th.linalg.inv(Sigma)  # shape (..., d, d)
+    det_Sigma = th.linalg.det(Sigma)  # shape (...)
+
+    # Normalization constant for multivariate Gaussian
+    norm_const = 1.0 / ((2 * th.pi) ** (d / 2) * th.sqrt(det_Sigma))  # shape (...)
+
+    # The ray is parameterized as: u(t) = start_point + t * direction
+    # We need to integrate: ∫ f(u(t)) dt from 0 to t_max
+    # where f(u) = norm_const * exp(-0.5 * (u - mu)^T Sigma^{-1} (u - mu))
+
+    # Express the quadratic form in terms of t:
+    # u(t) - mu = (start_point - mu) + t * direction
+    # Let v = start_point - mu, d = direction
+    # Then (u(t) - mu)^T Sigma^{-1} (u(t) - mu) = (v + t*d)^T Sigma^{-1} (v + t*d)
+    #                                             = v^T Sigma^{-1} v + 2*t*v^T Sigma^{-1} d + t^2*d^T Sigma^{-1} d
+
+    v = start_point - mu  # shape (..., d)
+
+    # Compute coefficients
+    # A = d^T Sigma^{-1} d
+    A = th.sum(direction.unsqueeze(-2) @ Sigma_inv @ direction.unsqueeze(-1), dim=(-2, -1))  # shape (...)
+
+    # B = 2 * v^T Sigma^{-1} d
+    B = 2 * th.sum(v.unsqueeze(-2) @ Sigma_inv @ direction.unsqueeze(-1), dim=(-2, -1))  # shape (...)
+
+    # C = v^T Sigma^{-1} v
+    C = th.sum(v.unsqueeze(-2) @ Sigma_inv @ v.unsqueeze(-1), dim=(-2, -1))  # shape (...)
+
+    # Complete the square: A*t^2 + B*t + C = A*(t - t_star)^2 + C_star
+    # Check that A > 0 (should always be true for positive definite Sigma)
+    if not th.all(A > 0):
+        raise ValueError("Non-positive definite direction term - check covariance matrix")
+
+    t_star = -B / (2 * A)  # shape (...)
+    C_star = C - B**2 / (4 * A)  # shape (...)
+
+    # The integral becomes:
+    # norm_const * exp(-C_star/2) * ∫_0^{t_max} exp(-A/2 * (t - t_star)^2) dt
+
+    # Substitute w = sqrt(A/2) * (t - t_star), dw = sqrt(A/2) dt
+    sqrt_A_over_2 = th.sqrt(A / 2)  # shape (...)
+    w0 = sqrt_A_over_2 * (0 - t_star)  # shape (...)
+    w_max = sqrt_A_over_2 * (t_max - t_star)  # shape (...)
+
+    # Compute the integral using error function
+    # ∫ exp(-w^2) dw = sqrt(π)/2 * [erf(w_max) - erf(w0)]
+    integral = (
+        norm_const * th.exp(-C_star / 2) * th.sqrt(2 / A) * th.sqrt(th.tensor(th.pi)) / 2 * (th.erf(w_max) - th.erf(w0))
+    )
+
+    return integral
+
+
+def compute_gaussian_boundary_mass_torch(
+    mu: Tensor, Sigma: Tensor, boundary_points: Tensor, normals: Tensor, t_max: float = 10.0
+) -> Tensor:
+    """
+    Compute the probability mass accumulated at boundary points for multiple samples.
+
+    Parameters:
+    -----------
+    mu : Tensor, shape (d,)
+        Mean vector of the Gaussian distribution
+    Sigma : Tensor, shape (d, d)
+        Covariance matrix of the Gaussian distribution
+    boundary_points : Tensor, shape (batch_size, d)
+        Boundary points
+    normals : Tensor, shape (batch_size, d)
+        Outward normal vectors at boundary points
+    t_max : float
+        Maximum integration parameter
+
+    Returns:
+    --------
+    masses : Tensor, shape (batch_size,)
+        Probability masses at each boundary point
+    """
+
+    # Expand Sigma to diagonal matrix
+    Sigma = th.diag_embed(Sigma)  # (batch_size, d, d)
+
+    # Compute the integral for each boundary point
+    masses = gaussian_ray_integral_torch(mu, Sigma, boundary_points, normals, t_max)
+
+    return masses
+
 
 def patch_after_imports():
     """
@@ -11,13 +183,13 @@ def patch_after_imports():
     Call this right before creating your model.
     """
     import sys
-    
+
     # Get all loaded modules
     for module_name, module in sys.modules.items():
-        if (module_name.startswith('stable_baselines3') and 
-            hasattr(module, 'preprocess_obs')):
-            setattr(module, 'preprocess_obs', preprocess_obs_float64)
+        if module_name.startswith("stable_baselines3") and hasattr(module, "preprocess_obs"):
+            setattr(module, "preprocess_obs", preprocess_obs_float64)
             print(f"Patched preprocess_obs in {module_name}")
+
 
 def preprocess_obs_float64(
     obs: Union[th.Tensor, dict[str, th.Tensor]],
@@ -31,7 +203,9 @@ def preprocess_obs_float64(
         assert isinstance(obs, dict), f"Expected dict, got {type(obs)}"
         preprocessed_obs = {}
         for key, _obs in obs.items():
-            preprocessed_obs[key] = preprocess_obs_float64(_obs, observation_space[key], normalize_images=normalize_images)
+            preprocessed_obs[key] = preprocess_obs_float64(
+                _obs, observation_space[key], normalize_images=normalize_images
+            )
         return preprocessed_obs
 
     assert isinstance(obs, th.Tensor), f"Expecting a torch Tensor, but got {type(obs)}"
@@ -63,6 +237,7 @@ def preprocess_obs_float64(
 # DTYPE MANAGEMENT FUNCTIONS
 # ==============================================================================
 
+
 def get_numpy_dtype_from_torch(torch_dtype: th.dtype) -> np.dtype:
     """Convert PyTorch dtype to corresponding NumPy dtype."""
     dtype_mapping = {
@@ -76,7 +251,7 @@ def get_numpy_dtype_from_torch(torch_dtype: th.dtype) -> np.dtype:
         th.uint8: np.uint8,
         th.bool: np.bool_,
     }
-    
+
     return dtype_mapping.get(torch_dtype, np.float32)
 
 
@@ -93,7 +268,7 @@ def get_torch_dtype_from_numpy(numpy_dtype: np.dtype) -> th.dtype:
         np.uint8: th.uint8,
         np.bool_: th.bool,
     }
-    
+
     return dtype_mapping.get(numpy_dtype, th.float32)
 
 
@@ -105,7 +280,7 @@ def get_buffer_dtype() -> np.dtype:
 def setup_dtype(dtype: Union[str, th.dtype, np.dtype, None] = None) -> tuple[th.dtype, np.dtype]:
     """
     Setup and synchronize dtypes between PyTorch and NumPy.
-    
+
     Parameters
     ----------
     dtype : Union[str, th.dtype, np.dtype, None]
@@ -114,7 +289,7 @@ def setup_dtype(dtype: Union[str, th.dtype, np.dtype, None] = None) -> tuple[th.
         - PyTorch dtype: th.float32, th.float64, etc.
         - NumPy dtype: np.float32, np.float64, etc.
         - None: Use current PyTorch default
-    
+
     Returns
     -------
     tuple[th.dtype, np.dtype]
@@ -136,23 +311,23 @@ def setup_dtype(dtype: Union[str, th.dtype, np.dtype, None] = None) -> tuple[th.
             numpy_dtype = np.float16
         else:
             raise ValueError(f"Unsupported dtype string: {dtype}")
-        
+
         # Set PyTorch default
         th.set_default_dtype(torch_dtype)
-        
+
     elif isinstance(dtype, th.dtype):
         torch_dtype = dtype
         numpy_dtype = get_numpy_dtype_from_torch(dtype)
         th.set_default_dtype(torch_dtype)
-        
+
     elif isinstance(dtype, np.dtype) or isinstance(dtype, type):
         numpy_dtype = np.dtype(dtype)
         torch_dtype = get_torch_dtype_from_numpy(numpy_dtype)
         th.set_default_dtype(torch_dtype)
-        
+
     else:
         raise ValueError(f"Unsupported dtype type: {type(dtype)}")
-    
+
     return torch_dtype, numpy_dtype
 
 
@@ -160,6 +335,6 @@ def print_dtype_info():
     """Print current dtype configuration."""
     torch_dtype = th.get_default_dtype()
     numpy_dtype = get_numpy_dtype_from_torch(torch_dtype)
-    
+
     print(f"Current PyTorch default dtype: {torch_dtype}")
     print(f"Corresponding NumPy dtype: {numpy_dtype}")
