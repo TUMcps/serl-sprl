@@ -166,30 +166,42 @@ class A2CDiffProj(OnPolicyAlgorithm):
                 # Convert discrete action from float to long
                 actions = actions.long().flatten()
 
-            values, log_prob, entropy, proj_loss = self.policy.evaluate_actions(
+            values, penalty_values, hybrid_log_prob, orig_log_prob, entropy, proj_loss = self.policy.evaluate_actions(
                 rollout_data.observations, actions, safe_actions
             )
             values = values.flatten()
-
+            penalty_values = penalty_values.flatten()
             # Normalize advantage (not present in the original implementation)
             advantages = rollout_data.advantages
+            # Advantages penalty
+            advantages_penalty = rollout_data.advantages_penalty
+
             if self.normalize_advantage:
                 advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+                advantages_penalty = (advantages_penalty - advantages_penalty.mean()) / (
+                    advantages_penalty.std() + 1e-8
+                )
 
             # Policy gradient loss
-            policy_loss = -(advantages * log_prob).mean()
+            policy_loss = -(advantages * hybrid_log_prob).mean()
 
             # Value loss using the TD(gae_lambda) target
             value_loss = F.mse_loss(rollout_data.returns, values)
+            # Penalty value loss
+            value_loss_penalty = F.mse_loss(rollout_data.returns_penalty, penalty_values)
 
             # Entropy loss favor exploration
             if entropy is None:
                 # Approximate entropy when no analytical form
-                entropy_loss = -th.mean(-log_prob)
+                # ToDo: CHECK THIS
+                entropy_loss = -th.mean(-hybrid_log_prob)
             else:
                 entropy_loss = -th.mean(entropy)
 
             loss = policy_loss + self.ent_coef * entropy_loss + self.vf_coef * value_loss
+            if self.use_penalty_critic:
+                loss += value_loss_penalty * self.vf_coef
+                loss += (advantages_penalty * orig_log_prob).mean()
 
             if self.use_per_sample_loss:
                 loss += self.penalty_factor * proj_loss.mean()
@@ -210,6 +222,8 @@ class A2CDiffProj(OnPolicyAlgorithm):
         self.logger.record("train/entropy_loss", entropy_loss.item())
         self.logger.record("train/policy_loss", policy_loss.item())
         self.logger.record("train/value_loss", value_loss.item())
+        if self.use_penalty_critic:
+            self.logger.record("train/value_loss_penalty", value_loss_penalty.item())
         self.logger.record("train/projection_loss", proj_loss.mean().item())
         if hasattr(self.policy, "log_std"):
             self.logger.record("train/std", th.exp(self.policy.log_std).mean().item())
