@@ -255,6 +255,9 @@ class PPODiffProj(OnPolicyAlgorithm):
                 # Normalization does not make sense if mini batchsize == 1, see GH issue #325
                 if self.normalize_advantage and len(advantages) > 1:
                     advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+                    advantages_penalty = (advantages_penalty - advantages_penalty.mean()) / (
+                        advantages_penalty.std() + 1e-8
+                    )
 
                 # ratio between old and new policy, should be one at the first iteration
                 ratio = th.exp(hybrid_log_prob - rollout_data.old_log_prob)
@@ -303,7 +306,7 @@ class PPODiffProj(OnPolicyAlgorithm):
                     loss += self.penalty_factor * proj_loss.mean()
 
                 if self.use_penalty_critic:
-                    loss += value_loss_penalty
+                    loss += value_loss_penalty * self.vf_coef
                     ratio_orig = th.exp(orig_log_prob - rollout_data.old_log_prob_original)
                     policy_loss_orig_1 = advantages_penalty * ratio_orig
                     policy_loss_orig_2 = advantages_penalty * th.clamp(ratio_orig, 1 - clip_range, 1 + clip_range)
