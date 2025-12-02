@@ -19,178 +19,10 @@ from stable_baselines3.common.distributions import (
 from stable_baselines3.common.policies import BasePolicy
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor, FlattenExtractor, MlpExtractor, NatureCNN
 from stable_baselines3.common.type_aliases import PyTorchObs, Schedule
-from torch import Tensor, nn
-from torch.special import ndtr
+from torch import nn
 
 from serl_sprl.projection.base import BaseProjectionSafeguard
-
-
-def compute_intersection_points_2d(boundary_points: Tensor, outward_normals: Tensor, limit: float = 1) -> Tensor:
-    """
-    Compute intersection points of the boundary normals with the action space boundaries at +-1 in each dimension.
-    """
-    t_x = (limit - th.abs(boundary_points[:, 0])) / th.abs(outward_normals[:, 0])
-    t_y = (limit - th.abs(boundary_points[:, 1])) / th.abs(outward_normals[:, 1])
-    t = th.min(t_x, t_y)
-    intersection_points = boundary_points + outward_normals * t.unsqueeze(1)
-    return intersection_points
-
-
-def independent_gaussian_ray_integral(
-    mu: Tensor, sigma: Tensor, boundary_points: Tensor, intersection_points: Tensor
-) -> Tensor:
-    """
-    Compute the line integral of an independent Gaussian distribution along a ray.
-    Parameters:
-    -----------
-    mu : Tensor, shape (batch_size, d)
-        Mean vector(s) of the Gaussian distribution
-    sigma : Tensor, shape (batch_size, d)
-        variance of the Gaussian distribution in each independent dimension
-    boundary_points : Tensor, shape (batch_size, 2)
-        Boundary points of the action space
-    intersection_points : Tensor, shape (batch_size, 2)
-        Intersection points of the action space
-
-    Returns:
-    --------
-    integral : Tensor, shape (...)
-        The value of the line integral ∫ f(u(t)) dt
-    """
-    # first dimension:
-    int_0 = th.abs(
-        ndtr((intersection_points[:, 0] - mu[:, 0]) / th.sqrt(sigma[:, 0]))
-        - ndtr((boundary_points[:, 0] - mu[:, 0]) / th.sqrt(sigma[:, 0]))
-    )
-    # second dimension:
-    int_1 = th.abs(
-        ndtr((intersection_points[:, 1] - mu[:, 1]) / th.sqrt(sigma[:, 1]))
-        - ndtr((boundary_points[:, 1] - mu[:, 1]) / th.sqrt(sigma[:, 1]))
-    )
-    return int_0 * int_1
-
-
-def gaussian_ray_integral_torch(
-    mu: Tensor, Sigma: Tensor, start_point: Tensor, direction: Tensor, t_max: float = 10.0
-) -> Tensor:
-    """
-    Compute the line integral of a multivariate Gaussian distribution along a ray using PyTorch.
-
-    Parameters:
-    -----------
-    mu : Tensor, shape (..., d)
-        Mean vector(s) of the Gaussian distribution
-    Sigma : Tensor, shape (..., d, d)
-        Covariance matrix/matrices of the Gaussian distribution
-    start_point : Tensor, shape (..., d)
-        Starting point(s) of the ray
-    direction : Tensor, shape (..., d)
-        Direction vector(s) of the ray (will be normalized)
-    t_max : float
-        Maximum parameter value for integration (ray goes from t=0 to t=t_max)
-
-    Returns:
-    --------
-    integral : Tensor, shape (...)
-        The value of the line integral ∫_0^{t_max} f(start_point + t*direction) dt
-    """
-
-    # Ensure tensors are on the same device
-    device = mu.device
-    mu = mu.to(device)
-    Sigma = Sigma.to(device)
-    start_point = start_point.to(device)
-    direction = direction.to(device)
-
-    # Get dimensions
-    d = mu.shape[-1]
-
-    # Compute the inverse and determinant of Sigma
-    Sigma_inv = th.linalg.inv(Sigma)  # shape (..., d, d)
-    det_Sigma = th.linalg.det(Sigma)  # shape (...)
-
-    # Normalization constant for multivariate Gaussian
-    norm_const = 1.0 / ((2 * th.pi) ** (d / 2) * th.sqrt(det_Sigma))  # shape (...)
-
-    # The ray is parameterized as: u(t) = start_point + t * direction
-    # We need to integrate: ∫ f(u(t)) dt from 0 to t_max
-    # where f(u) = norm_const * exp(-0.5 * (u - mu)^T Sigma^{-1} (u - mu))
-
-    # Express the quadratic form in terms of t:
-    # u(t) - mu = (start_point - mu) + t * direction
-    # Let v = start_point - mu, d = direction
-    # Then (u(t) - mu)^T Sigma^{-1} (u(t) - mu) = (v + t*d)^T Sigma^{-1} (v + t*d)
-    #                                             = v^T Sigma^{-1} v + 2*t*v^T Sigma^{-1} d + t^2*d^T Sigma^{-1} d
-
-    v = start_point - mu  # shape (..., d)
-
-    # Compute coefficients
-    # A = d^T Sigma^{-1} d
-    A = th.sum(direction.unsqueeze(-2) @ Sigma_inv @ direction.unsqueeze(-1), dim=(-2, -1))  # shape (...)
-
-    # B = 2 * v^T Sigma^{-1} d
-    B = 2 * th.sum(v.unsqueeze(-2) @ Sigma_inv @ direction.unsqueeze(-1), dim=(-2, -1))  # shape (...)
-
-    # C = v^T Sigma^{-1} v
-    C = th.sum(v.unsqueeze(-2) @ Sigma_inv @ v.unsqueeze(-1), dim=(-2, -1))  # shape (...)
-
-    # Complete the square: A*t^2 + B*t + C = A*(t - t_star)^2 + C_star
-    # Check that A > 0 (should always be true for positive definite Sigma)
-    if not th.all(A > 0):
-        raise ValueError("Non-positive definite direction term - check covariance matrix")
-
-    t_star = -B / (2 * A)  # shape (...)
-    C_star = C - B**2 / (4 * A)  # shape (...)
-
-    # The integral becomes:
-    # norm_const * exp(-C_star/2) * ∫_0^{t_max} exp(-A/2 * (t - t_star)^2) dt
-
-    # Substitute w = sqrt(A/2) * (t - t_star), dw = sqrt(A/2) dt
-    sqrt_A_over_2 = th.sqrt(A / 2)  # shape (...)
-    w0 = sqrt_A_over_2 * (0 - t_star)  # shape (...)
-    w_max = sqrt_A_over_2 * (t_max - t_star)  # shape (...)
-
-    # Compute the integral using error function
-    # ∫ exp(-w^2) dw = sqrt(π)/2 * [erf(w_max) - erf(w0)]
-    integral = (
-        norm_const * th.exp(-C_star / 2) * th.sqrt(2 / A) * th.sqrt(th.tensor(th.pi)) / 2 * (th.erf(w_max) - th.erf(w0))
-    )
-
-    return integral
-
-
-def compute_gaussian_boundary_mass_torch(
-    mu: Tensor, Sigma: Tensor, boundary_points: Tensor, normals: Tensor, t_max: float = 10.0
-) -> Tensor:
-    """
-    Compute the probability mass accumulated at boundary points for multiple samples.
-
-    Parameters:
-    -----------
-    mu : Tensor, shape (d,)
-        Mean vector of the Gaussian distribution
-    Sigma : Tensor, shape (d, d)
-        Covariance matrix of the Gaussian distribution
-    boundary_points : Tensor, shape (batch_size, d)
-        Boundary points
-    normals : Tensor, shape (batch_size, d)
-        Outward normal vectors at boundary points
-    t_max : float
-        Maximum integration parameter
-
-    Returns:
-    --------
-    masses : Tensor, shape (batch_size,)
-        Probability masses at each boundary point
-    """
-
-    # Expand Sigma to diagonal matrix
-    Sigma = th.diag_embed(Sigma)  # (batch_size, d, d)
-
-    # Compute the integral for each boundary point
-    masses = gaussian_ray_integral_torch(mu, Sigma, boundary_points, normals, t_max)
-
-    return masses
+from serl_sprl.sb3_contrib.helpers import compute_gaussian_boundary_mass_torch
 
 
 class ActorCriticPolicy(BasePolicy):
@@ -415,6 +247,7 @@ class ActorCriticPolicy(BasePolicy):
             raise NotImplementedError(f"Unsupported distribution '{self.action_dist}'.")
 
         self.value_net = nn.Linear(self.mlp_extractor.latent_dim_vf, 1)
+        self.penalty_value_net = nn.Linear(self.mlp_extractor.latent_dim_vf, 1)
         # Init weights: use orthogonal initialization
         # with small initial weight for the output
         if self.ortho_init:
@@ -427,6 +260,7 @@ class ActorCriticPolicy(BasePolicy):
                 self.mlp_extractor: np.sqrt(2),
                 self.action_net: 0.01,
                 self.value_net: 1,
+                self.penalty_value_net: 1,
             }
             if not self.share_features_extractor:
                 # Note(antonin): this is to keep SB3 results
@@ -476,7 +310,7 @@ class ActorCriticPolicy(BasePolicy):
                 safe_actions = safe_actions.squeeze(0)
             safe_actions = safe_actions.detach().cpu().numpy()
             action_distance = np.linalg.norm(safe_actions - actions_array[i], 2)
-            punishment = -(action_distance**2) * self._penalty_factor
+            punishment = (action_distance**2) * self._penalty_factor
             if self.use_penalty_critic:
                 punishments[i] = punishment
             if action_distance > 1e-4:
@@ -505,7 +339,7 @@ class ActorCriticPolicy(BasePolicy):
             actions[i, :] = th.Tensor(safe_actions)
         self.last_punishments = punishments
         self.last_projected = policy_projected
-        return actions, values, log_prob
+        return actions, values, log_prob, distribution.log_prob(actions)
 
     def extract_features(  # type: ignore[override]
         self, obs: PyTorchObs, features_extractor: Optional[BaseFeaturesExtractor] = None
@@ -619,8 +453,9 @@ class ActorCriticPolicy(BasePolicy):
         # )
         hybrid_log_prob = th.where(projected_mask, th.log(boundary_mass), log_prob)
         values = self.value_net(latent_vf)
+        penalty_values = self.penalty_value_net(latent_vf)
         entropy = distribution.entropy()
-        return values, hybrid_log_prob, entropy, projection_loss
+        return values, penalty_values, hybrid_log_prob, log_prob, entropy, projection_loss
 
     def get_distribution(self, obs: PyTorchObs) -> Distribution:
         """
@@ -646,3 +481,14 @@ class ActorCriticPolicy(BasePolicy):
         features = super().extract_features(obs, self.vf_features_extractor)
         latent_vf = self.mlp_extractor.forward_critic(features)
         return self.value_net(latent_vf)
+
+    def predict_penalty_values(self, obs: PyTorchObs) -> th.Tensor:
+        """
+        Get the estimated penalty values according to the current policy given the observations.
+
+        :param obs: Observation
+        :return: the estimated penalty values.
+        """
+        features = super().extract_features(obs, self.vf_features_extractor)
+        latent_vf = self.mlp_extractor.forward_critic(features)
+        return self.penalty_value_net(latent_vf)

@@ -182,7 +182,7 @@ class OnPolicyAlgorithm(BaseAlgorithm):
             with th.no_grad():
                 # Convert to pytorch tensor or to TensorDict
                 obs_tensor = obs_as_tensor(self._last_obs, self.device)
-                actions, values, log_probs = self.policy(obs_tensor)
+                actions, values, log_probs, log_probs_orig = self.policy(obs_tensor)
             actions = actions.cpu().numpy()
 
             # Rescale and perform action
@@ -201,7 +201,7 @@ class OnPolicyAlgorithm(BaseAlgorithm):
             new_obs, rewards, dones, infos = env.step(clipped_actions)
 
             for idx, reward in enumerate(rewards):
-                rewards[idx] = reward + getattr(self.policy, "last_punishments")[idx]
+                # rewards[idx] = reward + getattr(self.policy, "last_punishments")[idx]
                 infos[idx]["projection"]["policy_projected"] = self.policy.last_projected[idx]
 
             self.num_timesteps += env.num_envs
@@ -236,9 +236,11 @@ class OnPolicyAlgorithm(BaseAlgorithm):
                 actions,
                 getattr(self.policy, "last_unsafe_actions"),
                 rewards,
+                getattr(self.policy, "last_punishments"),
                 self._last_episode_starts,  # type: ignore[arg-type]
                 values,
                 log_probs,
+                log_probs_orig,
             )
             self._last_obs = new_obs  # type: ignore[assignment]
             self._last_episode_starts = dones
@@ -246,8 +248,11 @@ class OnPolicyAlgorithm(BaseAlgorithm):
         with th.no_grad():
             # Compute value for the last timestep
             values = self.policy.predict_values(obs_as_tensor(new_obs, self.device))  # type: ignore[arg-type]
+            penalty_values = self.policy.predict_penalty_values(obs_as_tensor(new_obs, self.device))
 
-        rollout_buffer.compute_returns_and_advantage(last_values=values, dones=dones)
+        rollout_buffer.compute_returns_and_advantage(
+            last_values=values, last_penalty_values=penalty_values, dones=dones
+        )
 
         callback.update_locals(locals())
 

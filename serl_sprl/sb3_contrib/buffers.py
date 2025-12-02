@@ -24,9 +24,13 @@ class RolloutBufferSamplesSafe(NamedTuple):
     safe_actions: th.Tensor
     actions: th.Tensor
     old_values: th.Tensor
+    old_values_penalty: th.Tensor
     old_log_prob: th.Tensor
+    old_log_prob_original: th.Tensor
     advantages: th.Tensor
+    advantages_penalty: th.Tensor
     returns: th.Tensor
+    returns_penalty: th.Tensor
 
 
 class ReplayBufferSamplesLoss(NamedTuple):
@@ -68,11 +72,16 @@ class RolloutBufferSafe(BaseBuffer):
     safe_actions: np.ndarray
     actions: np.ndarray
     rewards: np.ndarray
+    punishments: np.ndarray
     advantages: np.ndarray
+    advantages_penalty: np.ndarray
     returns: np.ndarray
+    returns_penalty: np.ndarray
     episode_starts: np.ndarray
     log_probs: np.ndarray
+    log_probs_original: np.ndarray
     values: np.ndarray
+    values_penalty: np.ndarray
 
     def __init__(
         self,
@@ -98,15 +107,22 @@ class RolloutBufferSafe(BaseBuffer):
         self.safe_actions = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=self._dtype)
         self.actions = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=self._dtype)
         self.rewards = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
+        self.punishments = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
         self.returns = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
+        self.returns_penalty = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
         self.episode_starts = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
         self.values = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
+        self.values_penalty = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
         self.log_probs = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
+        self.log_probs_original = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
         self.advantages = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
+        self.advantages_penalty = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
         self.generator_ready = False
         super().reset()
 
-    def compute_returns_and_advantage(self, last_values: th.Tensor, dones: np.ndarray) -> None:
+    def compute_returns_and_advantage(
+        self, last_values: th.Tensor, last_penalty_values: th.Tensor, dones: np.ndarray
+    ) -> None:
         """
         Post-processing step: compute the lambda-return (TD(lambda) estimate)
         and GAE(lambda) advantage.
@@ -123,25 +139,41 @@ class RolloutBufferSafe(BaseBuffer):
         For more information, see discussion in https://github.com/DLR-RM/stable-baselines3/pull/375.
 
         :param last_values: state value estimation for the last step (one for each env)
+        :param last_penalty_values: penalty value estimation for the last step (one for each env)
         :param dones: if the last step was a terminal step (one bool for each env).
         """
         # Convert to numpy with proper dtype
         last_values = last_values.clone().cpu().numpy().astype(self._dtype).flatten()  # type: ignore[assignment]
+        last_penalty_values = last_penalty_values.clone().cpu().numpy().astype(self._dtype).flatten()
 
         last_gae_lam = 0
+        last_gae_lam_penalty = 0
         for step in reversed(range(self.buffer_size)):
             if step == self.buffer_size - 1:
                 next_non_terminal = 1.0 - dones.astype(self._dtype)
                 next_values = last_values
+                next_penalty_values = last_penalty_values
             else:
                 next_non_terminal = 1.0 - self.episode_starts[step + 1]
                 next_values = self.values[step + 1]
+                next_penalty_values = self.values_penalty[step + 1]
+
             delta = self.rewards[step] + self.gamma * next_values * next_non_terminal - self.values[step]
+            delta_penalty = (
+                self.punishments[step]
+                + self.gamma * next_penalty_values * next_non_terminal
+                - self.values_penalty[step]
+            )
             last_gae_lam = delta + self.gamma * self.gae_lambda * next_non_terminal * last_gae_lam
+            last_gae_lam_penalty = (
+                delta_penalty + self.gamma * self.gae_lambda * next_non_terminal * last_gae_lam_penalty
+            )
             self.advantages[step] = last_gae_lam
+            self.advantages_penalty[step] = last_gae_lam_penalty
         # TD(lambda) estimator, see Github PR #375 or "Telescoping in TD(lambda)"
         # in David Silver Lecture 4: https://www.youtube.com/watch?v=PnHCvfgC_ZA
         self.returns = self.advantages + self.values
+        self.returns_penalty = self.advantages_penalty + self.values_penalty
 
     def add(
         self,
@@ -149,24 +181,32 @@ class RolloutBufferSafe(BaseBuffer):
         safe_action: np.ndarray,
         action: np.ndarray,
         reward: np.ndarray,
+        punishment: np.ndarray,
         episode_start: np.ndarray,
         value: th.Tensor,
         log_prob: th.Tensor,
+        log_prob_original: th.Tensor,
     ) -> None:
         """
         :param obs: Observation
         :param safe_action: safeguarded action
         :param action: Action
-        :param reward:
+        :param reward: Reward
+        :param punishment: Punishment
         :param episode_start: Start of episode signal.
         :param value: estimated value of the current state
             following the current policy.
         :param log_prob: log probability of the action
             following the current policy.
+        :param log_prob_original: original log probability of the action
+            before any modifications or projections.
         """
         if len(log_prob.shape) == 0:
             # Reshape 0-d tensor to avoid error
             log_prob = log_prob.reshape(-1, 1)
+        if len(log_prob_original.shape) == 0:
+            # Reshape 0-d tensor to avoid error
+            log_prob_original = log_prob_original.reshape(-1, 1)
 
         # Reshape needed when using multiple envs with discrete observations
         # as numpy cannot broadcast (n_discrete,) to (n_discrete, 1)
@@ -182,11 +222,13 @@ class RolloutBufferSafe(BaseBuffer):
         self.safe_actions[self.pos] = np.array(safe_action, dtype=self._dtype)
         self.actions[self.pos] = np.array(action, dtype=self._dtype)
         self.rewards[self.pos] = np.array(reward, dtype=self._dtype)
+        self.punishments[self.pos] = np.array(punishment, dtype=self._dtype)
         self.episode_starts[self.pos] = np.array(episode_start, dtype=self._dtype)
 
         # Convert tensor values to numpy with proper dtype
         self.values[self.pos] = value.clone().cpu().numpy().astype(self._dtype).flatten()
         self.log_probs[self.pos] = log_prob.clone().cpu().numpy().astype(self._dtype)
+        self.log_probs_original[self.pos] = log_prob_original.clone().cpu().numpy().astype(self._dtype)
 
         self.pos += 1
         if self.pos == self.buffer_size:
@@ -202,9 +244,13 @@ class RolloutBufferSafe(BaseBuffer):
                 "safe_actions",
                 "actions",
                 "values",
+                "values_penalty",
                 "log_probs",
+                "log_probs_original",
                 "advantages",
+                "advantages_penalty",
                 "returns",
+                "returns_penalty",
             ]
 
             # Swap and flatten standard tensors
@@ -231,9 +277,13 @@ class RolloutBufferSafe(BaseBuffer):
             self.safe_actions[batch_inds],
             self.actions[batch_inds],
             self.values[batch_inds].flatten(),
+            self.values_penalty[batch_inds].flatten(),
             self.log_probs[batch_inds].flatten(),
+            self.log_probs_original[batch_inds].flatten(),
             self.advantages[batch_inds].flatten(),
+            self.advantages_penalty[batch_inds].flatten(),
             self.returns[batch_inds].flatten(),
+            self.returns_penalty[batch_inds].flatten(),
         )
 
         # Convert all data to torch tensors with proper dtype
