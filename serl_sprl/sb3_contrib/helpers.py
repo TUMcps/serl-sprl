@@ -134,11 +134,23 @@ def gaussian_ray_integral_torch(
     w0 = sqrt_A_over_2 * (0 - t_star)  # shape (...)
     w_max = sqrt_A_over_2 * (t_max - t_star)  # shape (...)
 
-    # Compute the integral using error function
-    # ∫ exp(-w^2) dw = sqrt(π)/2 * [erf(w_max) - erf(w0)]
-    integral = (
-        norm_const * th.exp(-C_star / 2) * th.sqrt(2 / A) * th.sqrt(th.tensor(th.pi)) / 2 * (th.erf(w_max) - th.erf(w0))
-    )
+    # Clamp w values to prevent saturation
+    w0_clamped = th.clamp(w0, min=-5.0, max=5.0)
+    w_max_clamped = th.clamp(w_max, min=-5.0, max=5.0)
+
+    erf_diff = th.erf(w_max_clamped) - th.erf(w0_clamped)
+
+    # When the difference is too small, it means the ray doesn't intersect the Gaussian
+    # Set a minimum value to maintain gradient flow
+    erf_diff = th.clamp(erf_diff, min=1e-8)
+
+    # Also clamp C_star to prevent exp overflow
+    exp_term = th.exp(th.clamp(-C_star / 2, min=-50, max=50))
+
+    integral = norm_const * exp_term * th.sqrt(2 / A) * th.sqrt(th.tensor(th.pi, device=A.device)) / 2 * erf_diff
+
+    # Clamp final result
+    integral = th.clamp(integral, min=1e-10, max=1e3)
 
     return integral
 
