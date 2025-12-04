@@ -8,7 +8,13 @@ import numpy as np
 import torch
 import torch as th
 from gymnasium import spaces
-from stable_baselines3.common.distributions import (
+from stable_baselines3.common.policies import BasePolicy
+from stable_baselines3.common.torch_layers import BaseFeaturesExtractor, FlattenExtractor, MlpExtractor, NatureCNN
+from stable_baselines3.common.type_aliases import PyTorchObs, Schedule
+from torch import nn
+
+from serl_sprl.projection.base import BaseProjectionSafeguard
+from serl_sprl.sb3_contrib.distributions import (
     BernoulliDistribution,
     CategoricalDistribution,
     DiagGaussianDistribution,
@@ -17,12 +23,6 @@ from stable_baselines3.common.distributions import (
     StateDependentNoiseDistribution,
     make_proba_distribution,
 )
-from stable_baselines3.common.policies import BasePolicy
-from stable_baselines3.common.torch_layers import BaseFeaturesExtractor, FlattenExtractor, MlpExtractor, NatureCNN
-from stable_baselines3.common.type_aliases import PyTorchObs, Schedule
-from torch import nn
-
-from serl_sprl.projection.base import BaseProjectionSafeguard
 from serl_sprl.sb3_contrib.helpers import compute_gaussian_boundary_mass_torch
 
 
@@ -73,6 +73,7 @@ class ActorCriticPolicy(BasePolicy):
         full_std: bool = True,
         use_expln: bool = False,
         squash_output: bool = False,
+        squash_mean: bool = False,
         features_extractor_class: Type[BaseFeaturesExtractor] = FlattenExtractor,
         features_extractor_kwargs: Optional[Dict[str, Any]] = None,
         share_features_extractor: bool = True,
@@ -153,6 +154,7 @@ class ActorCriticPolicy(BasePolicy):
             dist_kwargs = {
                 "full_std": full_std,
                 "squash_output": squash_output,
+                "squash_mean": squash_mean,
                 "use_expln": use_expln,
                 "learn_features": False,
             }
@@ -183,6 +185,7 @@ class ActorCriticPolicy(BasePolicy):
                 use_sde=self.use_sde,
                 log_std_init=self.log_std_init,
                 squash_output=default_none_kwargs["squash_output"],
+                squash_mean=default_none_kwargs.get("squash_mean", False),
                 full_std=default_none_kwargs["full_std"],
                 use_expln=default_none_kwargs["use_expln"],
                 lr_schedule=self._dummy_schedule,  # dummy lr schedule, not needed for loading policy alone
@@ -297,6 +300,7 @@ class ActorCriticPolicy(BasePolicy):
         # Evaluate the values for the given observations
         values = self.value_net(latent_vf)
         distribution, _ = self._get_action_dist_from_latent(latent_pi, obs)
+        print("Mean of the distribution: ", distribution.distribution.mean)
 
         actions = distribution.get_actions(deterministic=deterministic)
         log_prob = distribution.log_prob(actions)

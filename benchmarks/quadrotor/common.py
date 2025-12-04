@@ -91,7 +91,13 @@ def get_policy_kwargs_sac():
 
 
 def get_policy_kwargs_a2c():
-    return {"net_arch": [32, 32], "activation_fn": nn.ReLU, "log_std_init": -1.141665217419653, "squash_output": True}
+    return {
+        "net_arch": [32, 32],
+        "activation_fn": nn.ReLU,
+        "log_std_init": -1.141665217419653,
+        "squash_output": True,
+        "squash_mean": True,
+    }
 
 
 def get_policy_kwargs_ppo():
@@ -100,7 +106,7 @@ def get_policy_kwargs_ppo():
 
 def get_hyperparams_a2c():
     return A2CHyperparameters(
-        learning_rate=0.0008449999440828863,
+        learning_rate=1e-4,  # 0.0008449999440828863,
         ent_coef=0.0,
         max_grad_norm=0.5,
         n_steps=15,
