@@ -15,8 +15,10 @@ def main():
 
         register(id=env_config.id, entry_point="serl_sprl.envs.seeker:SeekerEnvPointMass")
 
+    hyperparams_a2c = common.get_hyperparams_a2c()
+    hyperparams_a2c.use_sde = False
     algorithm_config = A2CConfig(
-        hyperparams=common.get_hyperparams_a2c(),
+        hyperparams=hyperparams_a2c,
         total_timesteps=common.get_num_total_timesteps(),
         policy_kwargs=common.get_policy_kwargs_a2c(),
     )

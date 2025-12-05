@@ -22,10 +22,12 @@ def main(penalty_factor: float, seeds: list):
 
         register(id=env_config.id, entry_point="serl_sprl.envs.seeker:SeekerEnvPointMass")
 
+    hyperparams_a2c = common.get_hyperparams_a2c_diff_proj(
+        use_penalty_critic=False, use_per_sample_loss=True, penalty_factor=penalty_factor
+    )
+    hyperparams_a2c.use_sde = False
     algorithm_config = A2CDiffProjConfig(
-        hyperparams=common.get_hyperparams_a2c_diff_proj(
-            use_penalty_critic=False, use_per_sample_loss=True, penalty_factor=penalty_factor
-        ),
+        hyperparams=hyperparams_a2c,
         total_timesteps=common.get_num_total_timesteps(),
         policy_kwargs=common.get_policy_kwargs_a2c(),
     )

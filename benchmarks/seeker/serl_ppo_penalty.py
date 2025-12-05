@@ -18,9 +18,7 @@ def main(penalty_factor: float, seeds: list):
 
         register(id=env_config.id, entry_point="serl_sprl.envs.seeker:SeekerEnvPointMass")
 
-    hyperparams_ppo = common.get_hyperparams_ppo(
-        use_penalty_critic=False, use_per_sample_loss=False, penalty_factor=penalty_factor
-    )
+    hyperparams_ppo = common.get_hyperparams_ppo()
     hyperparams_ppo.use_sde = False
     algorithm_config = PPOConfig(
         hyperparams=hyperparams_ppo,

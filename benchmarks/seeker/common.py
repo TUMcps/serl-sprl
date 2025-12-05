@@ -71,7 +71,7 @@ def get_policy_kwargs_a2c():
         "net_arch": [128, 128],
         "activation_fn": nn.ReLU,
         "log_std_init": -1.3246809976537608,
-        "squash_output": True,
+        "squash_output": False,
         "squash_mean": True,
     }
 
