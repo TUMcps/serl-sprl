@@ -249,6 +249,9 @@ class OnPolicyAlgorithm(BaseAlgorithm):
             # Compute value for the last timestep
             values = self.policy.predict_values(obs_as_tensor(new_obs, self.device))  # type: ignore[arg-type]
             penalty_values = self.policy.predict_penalty_values(obs_as_tensor(new_obs, self.device))
+            if penalty_values is None:
+                # We are not using a penalty critic
+                penalty_values = th.zeros_like(values)
 
         rollout_buffer.compute_returns_and_advantage(
             last_values=values, last_penalty_values=penalty_values, dones=dones
