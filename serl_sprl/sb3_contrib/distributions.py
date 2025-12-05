@@ -533,7 +533,10 @@ class StateDependentNoiseDistribution(Distribution):
         :return:
         """
         # Network for the deterministic action, it represents the mean of the distribution
-        mean_actions_net = nn.Linear(latent_dim, self.action_dim)
+        if self.squash_mean:
+            mean_actions_net = nn.Sequential(nn.Linear(latent_dim, self.action_dim), nn.Tanh())
+        else:
+            mean_actions_net = nn.Linear(latent_dim, self.action_dim)
         # When we learn features for the noise, the feature dimension
         # can be different between the policy and the noise network
         self.latent_sde_dim = latent_dim if latent_sde_dim is None else latent_sde_dim
@@ -556,10 +559,6 @@ class StateDependentNoiseDistribution(Distribution):
         :param latent_sde:
         :return:
         """
-        # Apply tanh squashing to mean if requested
-        if self.squash_mean:
-            mean_actions = th.tanh(mean_actions)
-
         # Stop gradient if we don't want to influence the features
         self._latent_sde = latent_sde if self.learn_features else latent_sde.detach()
         variance = th.mm(self._latent_sde**2, self.get_std(log_std) ** 2)
