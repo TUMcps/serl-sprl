@@ -6,52 +6,26 @@ from gymnasium import spaces
 from stable_baselines3.common.preprocessing import is_image_space
 from torch import Tensor
 from torch.nn import functional as F
-from torch.special import ndtr
 
 
-def compute_intersection_points_2d(boundary_points: Tensor, outward_normals: Tensor, limit: float = 1) -> Tensor:
+def apply_squashing_correction(log_probs, actions, epsilon=1e-6):
     """
-    Compute intersection points of the boundary normals with the action space boundaries at +-1 in each dimension.
-    """
-    t_x = (limit - th.abs(boundary_points[:, 0])) / th.abs(outward_normals[:, 0])
-    t_y = (limit - th.abs(boundary_points[:, 1])) / th.abs(outward_normals[:, 1])
-    t = th.min(t_x, t_y)
-    intersection_points = boundary_points + outward_normals * t.unsqueeze(1)
-    return intersection_points
+    Apply the change-of-variables correction for tanh squashing.
 
+    When actions are squashed through tanh, we need to correct the log probabilities
+    to account for the Jacobian of the transformation.
 
-def independent_gaussian_ray_integral(
-    mu: Tensor, sigma: Tensor, boundary_points: Tensor, intersection_points: Tensor
-) -> Tensor:
-    """
-    Compute the line integral of an independent Gaussian distribution along a ray.
-    Parameters:
-    -----------
-    mu : Tensor, shape (batch_size, d)
-        Mean vector(s) of the Gaussian distribution
-    sigma : Tensor, shape (batch_size, d)
-        variance of the Gaussian distribution in each independent dimension
-    boundary_points : Tensor, shape (batch_size, 2)
-        Boundary points of the action space
-    intersection_points : Tensor, shape (batch_size, 2)
-        Intersection points of the action space
+    Args:
+        log_probs: Log probabilities from the Gaussian distribution
+        actions: Squashed actions (after tanh)
+        epsilon: Small value to avoid NaN in log computation
 
     Returns:
-    --------
-    integral : Tensor, shape (...)
-        The value of the line integral ∫ f(u(t)) dt
+        Corrected log probabilities accounting for the tanh transformation
     """
-    # first dimension:
-    int_0 = th.abs(
-        ndtr((intersection_points[:, 0] - mu[:, 0]) / th.sqrt(sigma[:, 0]))
-        - ndtr((boundary_points[:, 0] - mu[:, 0]) / th.sqrt(sigma[:, 0]))
-    )
-    # second dimension:
-    int_1 = th.abs(
-        ndtr((intersection_points[:, 1] - mu[:, 1]) / th.sqrt(sigma[:, 1]))
-        - ndtr((boundary_points[:, 1] - mu[:, 1]) / th.sqrt(sigma[:, 1]))
-    )
-    return int_0 * int_1
+    # Compute log |det(Jacobian)| = sum_i log(1 - tanh(x_i)^2)
+    log_prob_correction = th.log(1.0 - actions**2 + epsilon).sum(dim=-1)
+    return log_probs - log_prob_correction
 
 
 def gaussian_ray_integral_torch(
@@ -135,7 +109,7 @@ def gaussian_ray_integral_torch(
     w_max = sqrt_A_over_2 * (t_max - t_star)  # shape (...)
 
     # Clamp w values to prevent saturation
-    w0_clamped = th.clamp(w0, min=-5.0, max=5.0)
+    w0_clamped = th.clamp(w0, min=-5.0, max=5.0)  # error function saturates beyond this
     w_max_clamped = th.clamp(w_max, min=-5.0, max=5.0)
 
     erf_diff = th.erf(w_max_clamped) - th.erf(w0_clamped)
@@ -156,7 +130,7 @@ def gaussian_ray_integral_torch(
 
 
 def compute_gaussian_boundary_mass_torch(
-    mu: Tensor, Sigma: Tensor, boundary_points: Tensor, normals: Tensor, t_max: float = 10.0
+    mu: Tensor, Sigma: Tensor, boundary_points: Tensor, normals: Tensor, t_max: float = 10.0, squashed: bool = False
 ) -> Tensor:
     """
     Compute the probability mass accumulated at boundary points for multiple samples.
@@ -164,15 +138,17 @@ def compute_gaussian_boundary_mass_torch(
     Parameters:
     -----------
     mu : Tensor, shape (d,)
-        Mean vector of the Gaussian distribution
+        Mean vector of the Gaussian distribution (in Gaussian space if squashed=True)
     Sigma : Tensor, shape (d, d)
-        Covariance matrix of the Gaussian distribution
+        Covariance matrix of the Gaussian distribution (in Gaussian space if squashed=True)
     boundary_points : Tensor, shape (batch_size, d)
-        Boundary points
+        Boundary points (in squashed space if squashed=True)
     normals : Tensor, shape (batch_size, d)
-        Outward normal vectors at boundary points
+        Outward normal vectors at boundary points (in squashed space if squashed=True)
     t_max : float
         Maximum integration parameter
+    squashed : bool
+        Whether the distribution is a squashed Gaussian (tanh-transformed)
 
     Returns:
     --------
@@ -180,13 +156,53 @@ def compute_gaussian_boundary_mass_torch(
         Probability masses at each boundary point
     """
 
-    # Expand Sigma to diagonal matrix
-    Sigma = th.diag_embed(Sigma)  # (batch_size, d, d)
+    if squashed:
+        # For squashed Gaussian, we need to:
+        # 1. Transform boundary points back to Gaussian space using inverse tanh
+        # 2. Compute the ray integral in Gaussian space
+        # 3. Apply Jacobian correction for the tanh transformation
 
-    # Compute the integral for each boundary point
-    masses = gaussian_ray_integral_torch(mu, Sigma, boundary_points, normals, t_max)
+        epsilon = 1e-6
 
-    return masses
+        # Inverse tanh to get back to Gaussian space
+        # arctanh(x) = 0.5 * log((1 + x) / (1 - x))
+        # Clamp to avoid numerical issues at boundaries
+        boundary_points_clamped = th.clamp(boundary_points, -1.0 + epsilon, 1.0 - epsilon)
+        gaussian_boundary_points = 0.5 * th.log((1.0 + boundary_points_clamped) / (1.0 - boundary_points_clamped))
+
+        # Transform normals to Gaussian space
+        # The Jacobian of tanh is diag(1 - tanh(x)^2) = diag(1 - y^2) where y = tanh(x)
+        # For the normal vector transformation, we need J^(-T) * n
+        # Since J is diagonal: J^(-1) = diag(1 / (1 - y^2))
+        # So J^(-T) = J^(-1) for diagonal matrices
+        jacobian_diag = 1.0 / (1.0 - boundary_points**2 + epsilon)
+        gaussian_normals = normals * jacobian_diag
+        # Renormalize the normal vectors
+        gaussian_normals = gaussian_normals / th.norm(gaussian_normals, dim=-1, keepdim=True)
+
+        # Expand Sigma to diagonal matrix
+        Sigma_expanded = th.diag_embed(Sigma)  # (batch_size, d, d)
+
+        # Compute the integral in Gaussian space
+        masses_gaussian = gaussian_ray_integral_torch(
+            mu, Sigma_expanded, gaussian_boundary_points, gaussian_normals, t_max
+        )
+
+        # Apply Jacobian correction: density in squashed space = density in Gaussian space * |det(J^(-1))|
+        # For tanh: |det(J^(-1))| = prod(1 / (1 - y_i^2))
+        jacobian_det = th.prod(jacobian_diag, dim=-1)
+        masses = masses_gaussian * jacobian_det
+
+        return masses
+    else:
+        # Original computation for non-squashed Gaussian
+        # Expand Sigma to diagonal matrix
+        Sigma = th.diag_embed(Sigma)  # (batch_size, d, d)
+
+        # Compute the integral for each boundary point
+        masses = gaussian_ray_integral_torch(mu, Sigma, boundary_points, normals, t_max)
+
+        return masses
 
 
 def patch_after_imports():
