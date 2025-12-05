@@ -324,6 +324,7 @@ class ActorCriticPolicy(BasePolicy):
                     Sigma=distribution.distribution.stddev**2,
                     boundary_points=th.Tensor(safe_actions.reshape(1, -1)),
                     normals=th.Tensor(normal),
+                    squashed=self.squash_output,
                 )
                 log_prob[i] = th.log(probability_mass)
 
@@ -433,6 +434,7 @@ class ActorCriticPolicy(BasePolicy):
             Sigma=distribution.distribution.stddev**2,
             boundary_points=safe_actions,
             normals=outward_normals,
+            squashed=self.squash_output,
         )
         # This seems to be numerically unstable - to be investigated
         # intersection_points = compute_intersection_points_2d(safe_actions, outward_normals, limit=5.0)
