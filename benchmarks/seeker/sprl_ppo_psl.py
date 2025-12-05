@@ -22,10 +22,12 @@ def main(penalty_factor: float, seeds: list):
 
         register(id=env_config.id, entry_point="serl_sprl.envs.seeker:SeekerEnvPointMass")
 
+    ppo_hyperparams = common.get_hyperparams_ppo_diff_proj(
+        use_penalty_critic=False, use_per_sample_loss=False, penalty_factor=0.0
+    )
+    ppo_hyperparams.use_sde = False
     algorithm_config = PPODiffProjConfig(
-        hyperparams=common.get_hyperparams_ppo_diff_proj(
-            use_penalty_critic=False, use_per_sample_loss=True, penalty_factor=penalty_factor
-        ),
+        hyperparams=ppo_hyperparams,
         total_timesteps=common.get_num_total_timesteps(),
         policy_kwargs=common.get_policy_kwargs_ppo(),
     )

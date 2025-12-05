@@ -81,7 +81,7 @@ def get_policy_kwargs_ppo():
         "net_arch": [128, 128],
         "activation_fn": nn.ReLU,
         "log_std_init": -1,
-        "squash_output": True,
+        "squash_output": False,
         "squash_mean": True,
     }
 
