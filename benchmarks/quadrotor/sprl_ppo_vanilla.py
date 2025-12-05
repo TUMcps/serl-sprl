@@ -33,7 +33,7 @@ def main():
         seeds=common.get_seeds_ppo(),
         tag=path,
     )
-    # experiment.run_training(tags=["SPRL", "Quadrotor", "PPO", "Vanilla"])
+    experiment.run_training(tags=["SPRL", "Quadrotor", "PPO", "Vanilla"])
     experiment.run_evaluation()
 
 
