@@ -391,6 +391,7 @@ class ActorCriticPolicy(BasePolicy):
         :return: Action distribution
         """
         mean_actions = self.action_net(latent_pi)
+
         projection_loss = th.zeros((len(mean_actions),))
         distance = th.nn.PairwiseDistance(p=2)  # compute pairwise norm between mean of distribution and safe action
 
@@ -399,6 +400,13 @@ class ActorCriticPolicy(BasePolicy):
             # However, we continue to use the unprojected mean for the action distribution.
             safe_mean_actions = self.safeguard.project_policy_action(state, mean_actions)
             projection_loss = th.square(distance(mean_actions, safe_mean_actions))
+
+        if th.isnan(self.log_std).any():
+            raise ValueError("NaN detected in log_std of action distribution")
+
+        # if hasattr(self, 'log_std'):
+        #     # Clamp to reasonable range: log(-2) gives std≈0.135, log(2) gives std≈7.39
+        #     self.log_std.data = th.clamp(self.log_std.data, min=-2.0, max=2.0)
 
         if isinstance(self.action_dist, DiagGaussianDistribution):
             return self.action_dist.proba_distribution(mean_actions, self.log_std), projection_loss
@@ -447,6 +455,7 @@ class ActorCriticPolicy(BasePolicy):
             latent_pi = self.mlp_extractor.forward_actor(pi_features)
             latent_vf = self.mlp_extractor.forward_critic(vf_features)
         distribution, projection_loss = self._get_action_dist_from_latent(latent_pi, obs)
+
         log_prob = distribution.log_prob(actions)
         # If projected, compute cumulative mass at boundary point
         projected_mask = th.norm(safe_actions - actions, p=2, dim=1) >= 1e-4
@@ -469,6 +478,7 @@ class ActorCriticPolicy(BasePolicy):
         #     intersection_points
         # )
         hybrid_log_prob = th.where(projected_mask, th.log(boundary_mass), log_prob)
+
         values = self.value_net(latent_vf)
         if self.use_penalty_critic:
             penalty_values = self.penalty_value_net(latent_vf)

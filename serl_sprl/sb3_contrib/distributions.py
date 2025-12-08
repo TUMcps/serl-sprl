@@ -561,6 +561,10 @@ class StateDependentNoiseDistribution(Distribution):
         """
         # Stop gradient if we don't want to influence the features
         self._latent_sde = latent_sde if self.learn_features else latent_sde.detach()
+        # CRITICAL FIX: Clip latent_sde to prevent explosive variance
+        # The variance is computed as latent_sde² @ std², so large latent values
+        # cause numerical instability even with bounded log_std
+        self._latent_sde = th.clamp(self._latent_sde, min=-5.0, max=5.0)
         variance = th.mm(self._latent_sde**2, self.get_std(log_std) ** 2)
         self.distribution = Normal(mean_actions, th.sqrt(variance + self.epsilon))
         return self
