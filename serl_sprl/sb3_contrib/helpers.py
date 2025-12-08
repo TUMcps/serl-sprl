@@ -8,24 +8,129 @@ from torch import Tensor
 from torch.nn import functional as F
 
 
-def apply_squashing_correction(log_probs, actions, epsilon=1e-6):
+def squashed_gaussian_ray_integral_torch(
+    mu: Tensor, Sigma: Tensor, start_point: Tensor, direction: Tensor, t_max: float = 10.0, num_samples: int = 1000
+) -> Tensor:
     """
-    Apply the change-of-variables correction for tanh squashing.
+    Compute the line integral of a squashed multivariate Gaussian (tanh transform)
+    along a ray using numerical integration.
 
-    When actions are squashed through tanh, we need to correct the log probabilities
-    to account for the Jacobian of the transformation.
-
-    Args:
-        log_probs: Log probabilities from the Gaussian distribution
-        actions: Squashed actions (after tanh)
-        epsilon: Small value to avoid NaN in log computation
+    Parameters:
+    -----------
+    mu : Tensor, shape (..., d)
+        Mean vector(s) of the *underlying* Gaussian distribution X ~ N(mu, Sigma)
+    Sigma : Tensor, shape (..., d, d)
+        Covariance matrix/matrices of the underlying Gaussian
+    start_point : Tensor, shape (..., d)
+        Starting point(s) of the ray (in squashed space, must be in (-1,1)^d)
+    direction : Tensor, shape (..., d)
+        Direction vector(s) of the ray (will be normalized)
+    t_max : float
+        Maximum parameter value for integration
+    num_samples : int
+        Number of samples for numerical integration
 
     Returns:
-        Corrected log probabilities accounting for the tanh transformation
+    --------
+    integral : Tensor, shape (...)
+        The value of the line integral ∫_0^{t_max} f_Y(start_point + t*direction) dt
+        where Y = tanh(X) and f_Y is the PDF of the squashed Gaussian
     """
-    # Compute log |det(Jacobian)| = sum_i log(1 - tanh(x_i)^2)
-    log_prob_correction = th.log(1.0 - actions**2 + epsilon).sum(dim=-1)
-    return log_probs - log_prob_correction
+
+    device = mu.device
+    mu = mu.to(device)
+    Sigma = Sigma.to(device)
+    start_point = start_point.to(device)
+    direction = direction.to(device)
+
+    # Get dimensions
+    d = mu.shape[-1]
+    batch_shape = mu.shape[:-1]
+
+    # Compute Gaussian normalization and inverse covariance
+    Sigma_inv = th.linalg.inv(Sigma)
+    det_Sigma = th.linalg.det(Sigma)
+    norm_const = 1.0 / ((2 * th.pi) ** (d / 2) * th.sqrt(det_Sigma))
+
+    # Determine valid integration range
+    # For each component i: -1 < start_point[i] + t * direction[i] < 1
+    # This gives: (-1 - start_point[i]) / direction[i] < t < (1 - start_point[i]) / direction[i]
+    # We need to find the intersection of all these constraints with [0, t_max]
+
+    t_min_valid = th.zeros(batch_shape, device=device)
+    t_max_valid = th.full(batch_shape, t_max, device=device)
+
+    # For each dimension, compute constraints
+    for i in range(d):
+        sp_i = start_point[..., i]
+        dir_i = direction[..., i]
+
+        # Handle direction[i] > 0
+        pos_mask = dir_i > 1e-10
+        if pos_mask.any():
+            t_upper = (1.0 - sp_i) / dir_i
+            t_max_valid = th.where(pos_mask, th.minimum(t_max_valid, t_upper), t_max_valid)
+
+        # Handle direction[i] < 0
+        neg_mask = dir_i < -1e-10
+        if neg_mask.any():
+            t_upper = (-1.0 - sp_i) / dir_i
+            t_max_valid = th.where(neg_mask, th.minimum(t_max_valid, t_upper), t_max_valid)
+
+    # Clip to ensure valid range
+    t_max_valid = th.maximum(t_min_valid, t_max_valid)
+
+    # Create integration points (trapezoidal rule)
+    # Shape: (..., num_samples)
+    t_vals = th.linspace(0, 1, num_samples, device=device)
+
+    # Expand for broadcasting: (..., num_samples, 1)
+    if len(batch_shape) > 0:
+        t_vals = t_vals.view(*([1] * len(batch_shape)), num_samples)
+    else:
+        t_vals = t_vals.view(num_samples)
+
+    # Scale t by the valid range for each batch element
+    # t_vals_scaled shape: (..., num_samples)
+    t_vals_scaled = t_min_valid.unsqueeze(-1) + t_vals * (t_max_valid - t_min_valid).unsqueeze(-1)
+
+    # Compute points along the ray: y(t) = start_point + t * direction
+    # Shape: (..., num_samples, d)
+    y_vals = start_point.unsqueeze(-2) + t_vals_scaled.unsqueeze(-1) * direction.unsqueeze(-2)
+
+    # Check bounds and clip (for numerical stability)
+    y_vals = th.clamp(y_vals, -0.999, 0.999)
+
+    # Transform to original space: x = arctanh(y)
+    # arctanh is numerically unstable near ±1, so we clamp
+    x_vals = th.atanh(y_vals)  # Shape: (..., num_samples, d)
+
+    # Compute Gaussian PDF at x_vals
+    # (x - mu)^T Sigma^{-1} (x - mu)
+    diff = x_vals - mu.unsqueeze(-2)  # Shape: (..., num_samples, d)
+
+    # Quadratic form: (..., num_samples)
+    quad_form = th.sum(diff.unsqueeze(-2) @ Sigma_inv.unsqueeze(-3) @ diff.unsqueeze(-1), dim=(-2, -1))
+
+    gaussian_pdf = norm_const.unsqueeze(-1) * th.exp(-0.5 * quad_form)
+
+    # Compute Jacobian: ∏ᵢ (1 / (1 - yᵢ²))
+    jacobian = th.prod(1.0 / (1.0 - y_vals**2), dim=-1)  # Shape: (..., num_samples)
+
+    # Squashed Gaussian PDF
+    squashed_pdf = gaussian_pdf * jacobian
+
+    # Numerical integration using trapezoidal rule
+    dt = (t_max_valid - t_min_valid) / (num_samples - 1)
+
+    # Trapezoidal weights: [0.5, 1, 1, ..., 1, 0.5]
+    weights = th.ones_like(t_vals_scaled)
+    weights[..., 0] = 0.5
+    weights[..., -1] = 0.5
+
+    integral = th.sum(squashed_pdf * weights, dim=-1) * dt
+
+    return integral
 
 
 def gaussian_ray_integral_torch(
@@ -130,7 +235,13 @@ def gaussian_ray_integral_torch(
 
 
 def compute_gaussian_boundary_mass_torch(
-    mu: Tensor, Sigma: Tensor, boundary_points: Tensor, normals: Tensor, t_max: float = 10.0, squashed: bool = False
+    mu: Tensor,
+    Sigma: Tensor,
+    boundary_points: Tensor,
+    normals: Tensor,
+    t_max: float = 10.0,
+    squashed: bool = False,
+    num_samples: int = 100,
 ) -> Tensor:
     """
     Compute the probability mass accumulated at boundary points for multiple samples.
@@ -157,41 +268,12 @@ def compute_gaussian_boundary_mass_torch(
     """
 
     if squashed:
-        # For squashed Gaussian, we need to:
-        # 1. Transform boundary points back to Gaussian space using inverse tanh
-        # 2. Compute the ray integral in Gaussian space
-        # 3. Apply Jacobian correction for the tanh transformation
+        Sigma = th.diag_embed(Sigma.squeeze(0).expand(boundary_points.shape[0], -1))
+        # Expand mu for batch
+        mu = mu.squeeze(0).expand(boundary_points.shape[0], -1)
 
-        epsilon = 1e-6
-
-        # Inverse tanh to get back to Gaussian space
-        # arctanh(x) = 0.5 * log((1 + x) / (1 - x))
-        # Clamp to avoid numerical issues at boundaries
-        boundary_points_clamped = th.clamp(boundary_points, -1.0 + epsilon, 1.0 - epsilon)
-        gaussian_boundary_points = 0.5 * th.log((1.0 + boundary_points_clamped) / (1.0 - boundary_points_clamped))
-
-        # Transform normals to Gaussian space
-        # The Jacobian of tanh is diag(1 - tanh(x)^2) = diag(1 - y^2) where y = tanh(x)
-        # For the normal vector transformation, we need J^(-T) * n
-        # Since J is diagonal: J^(-1) = diag(1 / (1 - y^2))
-        # So J^(-T) = J^(-1) for diagonal matrices
-        jacobian_diag = 1.0 / (1.0 - boundary_points**2 + epsilon)
-        gaussian_normals = normals * jacobian_diag
-        # Renormalize the normal vectors
-        gaussian_normals = gaussian_normals / th.norm(gaussian_normals, dim=-1, keepdim=True)
-
-        # Expand Sigma to diagonal matrix
-        Sigma_expanded = th.diag_embed(Sigma)  # (batch_size, d, d)
-
-        # Compute the integral in Gaussian space
-        masses_gaussian = gaussian_ray_integral_torch(
-            mu, Sigma_expanded, gaussian_boundary_points, gaussian_normals, t_max
-        )
-
-        # Apply Jacobian correction: density in squashed space = density in Gaussian space * |det(J^(-1))|
-        # For tanh: |det(J^(-1))| = prod(1 / (1 - y_i^2))
-        jacobian_det = th.prod(jacobian_diag, dim=-1)
-        masses = masses_gaussian * jacobian_det
+        # Compute the integral for each boundary point
+        masses = squashed_gaussian_ray_integral_torch(mu, Sigma, boundary_points, normals, t_max, num_samples)
 
         return masses
     else:
