@@ -74,6 +74,10 @@ def get_seeds_a2c():
     return [1, 2, 3, 4, 5, 6, 7]
 
 
+def get_seeds_ppo():
+    return [1, 2, 3, 4, 5, 6, 7]
+
+
 def get_num_total_timesteps():
     return 50000
 

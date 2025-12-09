@@ -16,7 +16,7 @@ def main():
 
         register(id=env_config.id, entry_point="serl_sprl.envs.energy_management_system.ems:EnergyManagementSystemEnv")
 
-    hyperparams_ppo_diff_proj = common.get_hyperparams_a2c_diff_proj(
+    hyperparams_ppo_diff_proj = common.get_hyperparams_ppo_diff_proj(
         use_penalty_critic=False, use_per_sample_loss=False, penalty_factor=0.0
     )
     hyperparams_ppo_diff_proj.use_sde = False
