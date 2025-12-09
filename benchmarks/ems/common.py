@@ -85,15 +85,21 @@ def get_policy_kwargs_sac():
 
 
 def get_policy_kwargs_a2c():
-    return {"net_arch": [128, 128], "activation_fn": nn.ReLU, "log_std_init": -1.141665217419653, "squash_output": True}
+    return {
+        "net_arch": [128, 128],
+        "activation_fn": nn.ReLU,
+        "log_std_init": -1,
+        "squash_output": False,
+        "squash_mean": True,
+    }
 
 
 def get_hyperparams_a2c():
     return A2CHyperparameters(
-        learning_rate=0.0008449999440828863,
+        learning_rate=1e-5,
         ent_coef=0.0,
         max_grad_norm=0.5,
-        n_steps=15,
+        n_steps=32,
         gae_lambda=0.9,
         vf_coef=0.4,
         gamma=0.9,
@@ -127,10 +133,10 @@ def get_hyperparams_sac_diff_proj(use_penalty_critic: bool, use_per_sample_loss:
 
 def get_hyperparams_a2c_diff_proj(use_penalty_critic: bool, use_per_sample_loss: bool, penalty_factor: float):
     return A2CDiffProjHyperparameters(
-        learning_rate=0.0008449999440828863,
+        learning_rate=1e-5,
         ent_coef=0.0,
         max_grad_norm=0.5,
-        n_steps=15,
+        n_steps=32,
         gae_lambda=0.9,
         vf_coef=0.4,
         gamma=0.9,
