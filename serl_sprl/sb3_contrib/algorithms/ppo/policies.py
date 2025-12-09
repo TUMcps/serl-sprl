@@ -289,7 +289,9 @@ class ActorCriticPolicy(BasePolicy):
         # Setup optimizer with initial learning rate
         self.optimizer = self.optimizer_class(self.parameters(), lr=lr_schedule(1), **self.optimizer_kwargs)
 
-    def forward(self, obs: th.Tensor, deterministic: bool = False) -> Tuple[th.Tensor, th.Tensor, th.Tensor]:
+    def forward(
+        self, obs: th.Tensor, state: th.Tensor, deterministic: bool = False
+    ) -> Tuple[th.Tensor, th.Tensor, th.Tensor]:
         """
         Forward pass in all the networks (actor and critic)
 
@@ -309,7 +311,7 @@ class ActorCriticPolicy(BasePolicy):
             latent_vf = self.mlp_extractor.forward_critic(vf_features)
         # Evaluate the values for the given observations
         values = self.value_net(latent_vf)
-        distribution, _ = self._get_action_dist_from_latent(latent_pi, obs)
+        distribution, _ = self._get_action_dist_from_latent(latent_pi, state)
 
         actions = distribution.get_actions(deterministic=deterministic)
         log_prob = distribution.log_prob(actions)
@@ -320,7 +322,7 @@ class ActorCriticPolicy(BasePolicy):
         actions_array = actions.detach().cpu().numpy()
         self.last_unsafe_actions = deepcopy(actions_array)
         for i in range(len(obs)):
-            safe_actions = self.safeguard.project_policy_action(features[i], actions[i])
+            safe_actions = self.safeguard.project_policy_action(state[i].to(actions.dtype), actions[i])
             if len(safe_actions.shape) == 2:
                 safe_actions = safe_actions.squeeze(0)
             safe_actions = safe_actions.detach().cpu().numpy()
@@ -435,7 +437,7 @@ class ActorCriticPolicy(BasePolicy):
         return self.get_distribution(observation).get_actions(deterministic=deterministic)
 
     def evaluate_actions(
-        self, obs: PyTorchObs, actions: th.Tensor, safe_actions: Optional[th.Tensor] = None
+        self, obs: PyTorchObs, states: th.Tensor, actions: th.Tensor, safe_actions: Optional[th.Tensor] = None
     ) -> Tuple[th.Tensor, th.Tensor, Optional[th.Tensor], Optional[th.Tensor]]:
         """
         Evaluate actions according to the current policy,
@@ -454,7 +456,7 @@ class ActorCriticPolicy(BasePolicy):
             pi_features, vf_features = features
             latent_pi = self.mlp_extractor.forward_actor(pi_features)
             latent_vf = self.mlp_extractor.forward_critic(vf_features)
-        distribution, projection_loss = self._get_action_dist_from_latent(latent_pi, obs)
+        distribution, projection_loss = self._get_action_dist_from_latent(latent_pi, states)
 
         log_prob = distribution.log_prob(actions)
         # If projected, compute cumulative mass at boundary point

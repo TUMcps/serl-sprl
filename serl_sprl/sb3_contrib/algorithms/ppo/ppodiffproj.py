@@ -243,7 +243,7 @@ class PPODiffProj(OnPolicyAlgorithm):
                     actions = rollout_data.actions.long().flatten()
 
                 values, penalty_values, hybrid_log_prob, orig_log_prob, entropy, proj_loss = (
-                    self.policy.evaluate_actions(rollout_data.observations, actions, safe_actions)
+                    self.policy.evaluate_actions(rollout_data.observations, rollout_data.states, actions, safe_actions)
                 )
 
                 values = values.flatten()

@@ -21,6 +21,7 @@ class ReplayBufferSamplesSafe(NamedTuple):
 
 class RolloutBufferSamplesSafe(NamedTuple):
     observations: th.Tensor
+    states: th.Tensor
     safe_actions: th.Tensor
     actions: th.Tensor
     old_values: th.Tensor
@@ -69,6 +70,7 @@ class RolloutBufferSafe(BaseBuffer):
     """
 
     observations: np.ndarray
+    states: np.ndarray
     safe_actions: np.ndarray
     actions: np.ndarray
     rewards: np.ndarray
@@ -88,6 +90,7 @@ class RolloutBufferSafe(BaseBuffer):
         buffer_size: int,
         observation_space: spaces.Space,
         action_space: spaces.Space,
+        n_states: int,
         device: Union[th.device, str] = "auto",
         gae_lambda: float = 1,
         gamma: float = 0.99,
@@ -99,11 +102,13 @@ class RolloutBufferSafe(BaseBuffer):
         self.gamma = gamma
         self._dtype = dtype  # Store the dtype
         self.generator_ready = False
+        self.n_states = n_states
         self.reset()
 
     def reset(self) -> None:
         # Use self._dtype instead of hardcoded np.float32
         self.observations = np.zeros((self.buffer_size, self.n_envs, *self.obs_shape), dtype=self._dtype)
+        self.states = np.zeros((self.buffer_size, self.n_envs, self.n_states), dtype=self._dtype)
         self.safe_actions = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=self._dtype)
         self.actions = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=self._dtype)
         self.rewards = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
@@ -178,6 +183,7 @@ class RolloutBufferSafe(BaseBuffer):
     def add(
         self,
         obs: np.ndarray,
+        state: np.ndarray,
         safe_action: np.ndarray,
         action: np.ndarray,
         reward: np.ndarray,
@@ -189,6 +195,7 @@ class RolloutBufferSafe(BaseBuffer):
     ) -> None:
         """
         :param obs: Observation
+        :param state: State
         :param safe_action: safeguarded action
         :param action: Action
         :param reward: Reward
@@ -219,6 +226,7 @@ class RolloutBufferSafe(BaseBuffer):
 
         # Store with explicit dtype conversion
         self.observations[self.pos] = np.array(obs, dtype=self._dtype)
+        self.states[self.pos] = np.array(state, dtype=self._dtype)
         self.safe_actions[self.pos] = np.array(safe_action, dtype=self._dtype)
         self.actions[self.pos] = np.array(action, dtype=self._dtype)
         self.rewards[self.pos] = np.array(reward, dtype=self._dtype)
@@ -241,6 +249,7 @@ class RolloutBufferSafe(BaseBuffer):
         if not self.generator_ready:
             _tensor_names = [
                 "observations",
+                "states",
                 "safe_actions",
                 "actions",
                 "values",
@@ -274,6 +283,7 @@ class RolloutBufferSafe(BaseBuffer):
     ) -> RolloutBufferSamplesSafe:
         data = (
             self.observations[batch_inds],
+            self.states[batch_inds],
             self.safe_actions[batch_inds],
             self.actions[batch_inds],
             self.values[batch_inds].flatten(),

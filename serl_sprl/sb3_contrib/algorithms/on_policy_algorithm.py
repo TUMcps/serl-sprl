@@ -106,6 +106,8 @@ class OnPolicyAlgorithm(BaseAlgorithm):
         )
 
         self.n_steps = n_steps
+        self.n_states = len(self.env.envs[0].get_wrapper_attr("state"))
+        self._last_states = None  # type: Optional[np.ndarray]
         self.gamma = gamma
         self.gae_lambda = gae_lambda
         self.ent_coef = ent_coef
@@ -113,6 +115,7 @@ class OnPolicyAlgorithm(BaseAlgorithm):
         self.max_grad_norm = max_grad_norm
         self.rollout_buffer_class = rollout_buffer_class
         self.rollout_buffer_kwargs = rollout_buffer_kwargs or {}
+        self.rollout_buffer_kwargs["n_states"] = self.n_states
 
         if _init_setup_model:
             self._setup_model()
@@ -163,6 +166,7 @@ class OnPolicyAlgorithm(BaseAlgorithm):
             collected, False if callback terminated rollout prematurely.
         """
         assert self._last_obs is not None, "No previous observation was provided"
+        assert self._last_states is not None, "No previous state was provided"
         # Switch to eval mode (this affects batch norm / dropout)
         self.policy.set_training_mode(False)
 
@@ -182,7 +186,8 @@ class OnPolicyAlgorithm(BaseAlgorithm):
             with th.no_grad():
                 # Convert to pytorch tensor or to TensorDict
                 obs_tensor = obs_as_tensor(self._last_obs, self.device)
-                actions, values, log_probs, log_probs_orig = self.policy(obs_tensor)
+                state_tensor = obs_as_tensor(self._last_states, self.device)
+                actions, values, log_probs, log_probs_orig = self.policy(obs=obs_tensor, state=state_tensor)
             actions = actions.cpu().numpy()
 
             # Rescale and perform action
@@ -199,6 +204,7 @@ class OnPolicyAlgorithm(BaseAlgorithm):
                     clipped_actions = np.clip(actions, self.action_space.low, self.action_space.high)
 
             new_obs, rewards, dones, infos = env.step(clipped_actions)
+            new_states = np.array([env.envs[i].get_wrapper_attr("state") for i in range(env.num_envs)])
 
             for idx, reward in enumerate(rewards):
                 # rewards[idx] = reward + getattr(self.policy, "last_punishments")[idx]
@@ -233,6 +239,7 @@ class OnPolicyAlgorithm(BaseAlgorithm):
 
             rollout_buffer.add(
                 self._last_obs,  # type: ignore[arg-type]
+                self._last_states,  # type: ignore[arg-type]
                 actions,
                 getattr(self.policy, "last_unsafe_actions"),
                 rewards,
@@ -243,6 +250,7 @@ class OnPolicyAlgorithm(BaseAlgorithm):
                 log_probs_orig,
             )
             self._last_obs = new_obs  # type: ignore[assignment]
+            self._last_states = new_states
             self._last_episode_starts = dones
 
         with th.no_grad():
@@ -311,6 +319,8 @@ class OnPolicyAlgorithm(BaseAlgorithm):
             progress_bar,
         )
 
+        if self._last_states is None:
+            self._last_states = np.array([self.env.envs[i].get_wrapper_attr("state") for i in range(self.n_envs)])
         callback.on_training_start(locals(), globals())
 
         assert self.env is not None

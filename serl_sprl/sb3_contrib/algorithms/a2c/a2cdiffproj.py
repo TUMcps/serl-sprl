@@ -167,7 +167,7 @@ class A2CDiffProj(OnPolicyAlgorithm):
                 actions = actions.long().flatten()
 
             values, penalty_values, hybrid_log_prob, orig_log_prob, entropy, proj_loss = self.policy.evaluate_actions(
-                rollout_data.observations, actions, safe_actions
+                rollout_data.observations, rollout_data.states, actions, safe_actions
             )
             values = values.flatten()
             penalty_values = penalty_values.flatten()

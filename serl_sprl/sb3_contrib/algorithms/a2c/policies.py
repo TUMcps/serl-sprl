@@ -279,7 +279,9 @@ class ActorCriticPolicy(BasePolicy):
         # Setup optimizer with initial learning rate
         self.optimizer = self.optimizer_class(self.parameters(), lr=lr_schedule(1), **self.optimizer_kwargs)
 
-    def forward(self, obs: th.Tensor, deterministic: bool = False) -> Tuple[th.Tensor, th.Tensor, th.Tensor]:
+    def forward(
+        self, obs: th.Tensor, state: th.Tensor, deterministic: bool = False
+    ) -> Tuple[th.Tensor, th.Tensor, th.Tensor]:
         """
         Forward pass in all the networks (actor and critic)
 
@@ -299,7 +301,7 @@ class ActorCriticPolicy(BasePolicy):
             latent_vf = self.mlp_extractor.forward_critic(vf_features)
         # Evaluate the values for the given observations
         values = self.value_net(latent_vf)
-        distribution, _ = self._get_action_dist_from_latent(latent_pi, obs)
+        distribution, _ = self._get_action_dist_from_latent(latent_pi, state)
         print("Mean of the distribution: ", distribution.distribution.mean)
 
         actions = distribution.get_actions(deterministic=deterministic)
@@ -310,7 +312,7 @@ class ActorCriticPolicy(BasePolicy):
         actions_array = actions.detach().cpu().numpy()
         self.last_unsafe_actions = deepcopy(actions_array)
         for i in range(len(obs)):
-            safe_actions = self.safeguard.project_policy_action(features[i], actions[i])
+            safe_actions = self.safeguard.project_policy_action(state[i].to(actions.dtype), actions[i])
             safe_actions = safe_actions.detach().cpu().numpy()
             action_distance = np.linalg.norm(safe_actions - actions_array[i], 2)
             punishment = (action_distance**2) * self._penalty_factor
@@ -359,7 +361,7 @@ class ActorCriticPolicy(BasePolicy):
             vf_features = super().extract_features(obs, self.vf_features_extractor)
             return pi_features, vf_features
 
-    def _get_action_dist_from_latent(self, latent_pi: th.Tensor, state: th.Tensor) -> Tuple[Distribution, th.Tensor]:
+    def _get_action_dist_from_latent(self, latent_pi: th.Tensor, states: th.Tensor) -> Tuple[Distribution, th.Tensor]:
         """
         Retrieve action distribution given the latent codes.
 
@@ -373,7 +375,7 @@ class ActorCriticPolicy(BasePolicy):
         if self.use_per_sample_loss:
             # We only project here to obtain the projection loss.
             # However, we continue to use the unprojected mean for the action distribution.
-            safe_mean_actions = self.safeguard.project_policy_action(state, mean_actions)
+            safe_mean_actions = self.safeguard.project_policy_action(states, mean_actions)
             projection_loss = th.square(distance(mean_actions, safe_mean_actions))
 
         if isinstance(self.action_dist, DiagGaussianDistribution):
@@ -403,7 +405,7 @@ class ActorCriticPolicy(BasePolicy):
         return self.get_distribution(observation).get_actions(deterministic=deterministic)
 
     def evaluate_actions(
-        self, obs: PyTorchObs, actions: th.Tensor, safe_actions: Optional[th.Tensor] = None
+        self, obs: PyTorchObs, states: th.Tensor, actions: th.Tensor, safe_actions: Optional[th.Tensor] = None
     ) -> Tuple[th.Tensor, th.Tensor, Optional[th.Tensor], Optional[th.Tensor]]:
         """
         Evaluate actions according to the current policy,
@@ -422,7 +424,7 @@ class ActorCriticPolicy(BasePolicy):
             pi_features, vf_features = features
             latent_pi = self.mlp_extractor.forward_actor(pi_features)
             latent_vf = self.mlp_extractor.forward_critic(vf_features)
-        distribution, projection_loss = self._get_action_dist_from_latent(latent_pi, obs)
+        distribution, projection_loss = self._get_action_dist_from_latent(latent_pi, states)
         log_prob = distribution.log_prob(actions)
         # If projected, compute cumulative mass at boundary point
         projected_mask = th.norm(safe_actions - actions, p=2, dim=1) >= 1e-4
