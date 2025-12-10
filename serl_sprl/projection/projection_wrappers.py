@@ -125,9 +125,13 @@ class ActionProjectionWrapper(gym.Wrapper):
                 safe_action = self._safe_control_fn(self.env, self.safe_region)
                 self._infeasible_step = True
 
-            if np.any(np.isnan(safe_action)):
-                safe_action = self._safe_control_fn(self.env, self.safe_region)
-                self._infeasible_step = True
+            try:
+                if np.any(np.isnan(safe_action)):
+                    safe_action = self._safe_control_fn(self.env, self.safe_region)
+                    self._infeasible_step = True
+            except TypeError:
+                print("Action type", type(safe_action))
+                print("Action", safe_action)
 
             obs, reward, done, truncated, info = self.env.step(safe_action)
             info["projection"] = {"env_reward": reward, "infeasible": self._infeasible_step}
