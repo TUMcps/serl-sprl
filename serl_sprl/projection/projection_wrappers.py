@@ -122,16 +122,13 @@ class ActionProjectionWrapper(gym.Wrapper):
                 safe_action = self.safeguard.project_action(state, action)
             except cp.SolverError as e:
                 print("Solver Error: {}".format(e))
-                safe_action = self._safe_control_fn(self.env, self.safe_region)
+                safe_action = self._safe_control_fn(self.env, self.env.get_wrapper_attr("safe_region"))
                 self._infeasible_step = True
 
-            try:
-                if np.any(np.isnan(safe_action)):
-                    safe_action = self._safe_control_fn(self.env, self.safe_region)
-                    self._infeasible_step = True
-            except TypeError:
-                print("Action type", type(safe_action))
-                print("Action", safe_action)
+            if safe_action is None:
+                print("Infeasible projection problem encountered. Using backup safe controller.")
+                safe_action = self._safe_control_fn(self.env, self.env.get_wrapper_attr("safe_region"))
+                self._infeasible_step = True
 
             obs, reward, done, truncated, info = self.env.step(safe_action)
             info["projection"] = {"env_reward": reward, "infeasible": self._infeasible_step}

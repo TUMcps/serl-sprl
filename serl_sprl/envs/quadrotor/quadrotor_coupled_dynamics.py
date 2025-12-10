@@ -15,7 +15,7 @@ from serl_sprl.sets import Zonotope
 
 def safe_control_fn(env, safe_region):
     # Sample a safe action from the failsafe controller
-    state = env.get_attr("state")[0] if isinstance(env, DummyVecEnv) else env.state
+    state = env.envs[0].get_wrapper_attr("state") if isinstance(env, DummyVecEnv) else env.get_wrapper_attr("state")
     u_uncoupled = safe_region.sample_ctrl(state)
     return u_uncoupled
 
