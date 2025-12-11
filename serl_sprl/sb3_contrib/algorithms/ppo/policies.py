@@ -400,7 +400,7 @@ class ActorCriticPolicy(BasePolicy):
         if self.use_per_sample_loss:
             # We only project here to obtain the projection loss.
             # However, we continue to use the unprojected mean for the action distribution.
-            safe_mean_actions = self.safeguard.project_policy_action(state, mean_actions)
+            safe_mean_actions = self.safeguard.project_policy_action(state.to(mean_actions.dtype), mean_actions)
             projection_loss = th.square(distance(mean_actions, safe_mean_actions))
 
         if th.isnan(self.log_std).any():
