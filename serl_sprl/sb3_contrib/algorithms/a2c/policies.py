@@ -498,9 +498,12 @@ class ActorCriticPolicy(BasePolicy):
         :param obs: Observation
         :return: the estimated penalty values.
         """
-        features = super().extract_features(obs, self.vf_features_extractor)
-        latent_vf = self.mlp_extractor.forward_critic(features)
-        penalty_value = self.penalty_value_net(latent_vf)
-        # We adjust the penalty value to be always non-negative
-        # penalty_value = th.relu(penalty_value)
-        return penalty_value
+        if self.penalty_value_net is None:
+            return None
+        else:
+            features = super().extract_features(obs, self.vf_features_extractor)
+            latent_vf = self.mlp_extractor.forward_critic(features)
+            penalty_value = self.penalty_value_net(latent_vf)
+            # We adjust the penalty value to be always non-negative
+            # penalty_value = th.relu(penalty_value)
+            return penalty_value
