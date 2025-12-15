@@ -313,7 +313,6 @@ class ActorCriticPolicy(BasePolicy):
         # Evaluate the values for the given observations
         values = self.value_net(latent_vf)
         distribution, _ = self._get_action_dist_from_latent(latent_pi, state)
-        print("Mean of the distribution: ", distribution.distribution.mean)
 
         actions = distribution.get_actions(deterministic=deterministic)
         log_prob = distribution.log_prob(actions)

@@ -116,6 +116,8 @@ class SeekerEnvAdvanced(gym.Env):
         if self.render_mode == "human":
             self.render()
 
+        self.state = self._get_obs()
+
         return self._get_obs(), self._get_info()
 
     def _deterministic_initialization(self):
