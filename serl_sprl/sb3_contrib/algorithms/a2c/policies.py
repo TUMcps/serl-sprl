@@ -251,7 +251,10 @@ class ActorCriticPolicy(BasePolicy):
             raise NotImplementedError(f"Unsupported distribution '{self.action_dist}'.")
 
         self.value_net = nn.Linear(self.mlp_extractor.latent_dim_vf, 1)
-        self.penalty_value_net = nn.Linear(self.mlp_extractor.latent_dim_vf, 1)
+        if self.use_penalty_critic:
+            self.penalty_value_net = nn.Linear(self.mlp_extractor.latent_dim_vf, 1)
+        else:
+            self.penalty_value_net = None
         # Init weights: use orthogonal initialization
         # with small initial weight for the output
         if self.ortho_init:
@@ -259,13 +262,21 @@ class ActorCriticPolicy(BasePolicy):
             # Values from stable-baselines.
             # features_extractor/mlp values are
             # originally from openai/baselines (default gains/init_scales).
-            module_gains = {
-                self.features_extractor: np.sqrt(2),
-                self.mlp_extractor: np.sqrt(2),
-                self.action_net: 0.01,
-                self.value_net: 1,
-                self.penalty_value_net: 1,
-            }
+            if self.use_penalty_critic:
+                module_gains = {
+                    self.features_extractor: np.sqrt(2),
+                    self.mlp_extractor: np.sqrt(2),
+                    self.action_net: 0.01,
+                    self.value_net: 1,
+                    self.penalty_value_net: 1,
+                }
+            else:
+                module_gains = {
+                    self.features_extractor: np.sqrt(2),
+                    self.mlp_extractor: np.sqrt(2),
+                    self.action_net: 0.01,
+                    self.value_net: 1,
+                }
             if not self.share_features_extractor:
                 # Note(antonin): this is to keep SB3 results
                 # consistent, see GH#1148
@@ -448,7 +459,10 @@ class ActorCriticPolicy(BasePolicy):
         # )
         hybrid_log_prob = th.where(projected_mask, th.log(boundary_mass), log_prob)
         values = self.value_net(latent_vf)
-        penalty_values = self.penalty_value_net(latent_vf)
+        if self.use_penalty_critic:
+            penalty_values = self.penalty_value_net(latent_vf)
+        else:
+            penalty_values = th.zeros_like(values)
         entropy = distribution.entropy()
         return values, penalty_values, hybrid_log_prob, log_prob, entropy, projection_loss
 
@@ -486,4 +500,7 @@ class ActorCriticPolicy(BasePolicy):
         """
         features = super().extract_features(obs, self.vf_features_extractor)
         latent_vf = self.mlp_extractor.forward_critic(features)
-        return self.penalty_value_net(latent_vf)
+        penalty_value = self.penalty_value_net(latent_vf)
+        # We adjust the penalty value to be always non-negative
+        # penalty_value = th.relu(penalty_value)
+        return penalty_value
