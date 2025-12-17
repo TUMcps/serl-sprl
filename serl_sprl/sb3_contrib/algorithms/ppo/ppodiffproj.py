@@ -282,8 +282,8 @@ class PPODiffProj(OnPolicyAlgorithm):
                     values_pred = rollout_data.old_values + th.clamp(
                         values - rollout_data.old_values, -clip_range_vf, clip_range_vf
                     )
-                    values_pred_penalty = rollout_data.old_penalty_values + th.clamp(
-                        penalty_values - rollout_data.old_penalty_values, -clip_range_vf, clip_range_vf
+                    values_pred_penalty = rollout_data.old_values_penalty + th.clamp(
+                        penalty_values - rollout_data.old_values_penalty, -clip_range_vf, clip_range_vf
                     )
                 # Value loss using the TD(gae_lambda) target
                 value_loss = F.mse_loss(rollout_data.returns, values_pred)
@@ -310,7 +310,7 @@ class PPODiffProj(OnPolicyAlgorithm):
                     ratio_orig = th.exp(orig_log_prob - rollout_data.old_log_prob_original)
                     policy_loss_orig_1 = advantages_penalty * ratio_orig
                     policy_loss_orig_2 = advantages_penalty * th.clamp(ratio_orig, 1 - clip_range, 1 + clip_range)
-                    policy_loss_penalty = th.min(policy_loss_orig_1, policy_loss_orig_2).mean()
+                    policy_loss_penalty = - th.min(policy_loss_orig_1, policy_loss_orig_2).mean()
                     loss += policy_loss_penalty
 
                 # Calculate approximate form of reverse KL Divergence for early stopping
