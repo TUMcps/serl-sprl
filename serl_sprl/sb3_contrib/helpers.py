@@ -50,6 +50,8 @@ def squashed_gaussian_ray_integral_torch(
     # Compute Gaussian normalization and inverse covariance
     Sigma_inv = th.linalg.inv(Sigma)
     det_Sigma = th.linalg.det(Sigma)
+    # Clamp determinant to prevent division by very small numbers
+    det_Sigma = th.clamp(det_Sigma, min=1e-10)
     norm_const = 1.0 / ((2 * th.pi) ** (d / 2) * th.sqrt(det_Sigma))
 
     # Determine valid integration range
@@ -99,7 +101,8 @@ def squashed_gaussian_ray_integral_torch(
     y_vals = start_point.unsqueeze(-2) + t_vals_scaled.unsqueeze(-1) * direction.unsqueeze(-2)
 
     # Check bounds and clip (for numerical stability)
-    y_vals = th.clamp(y_vals, -0.999, 0.999)
+    # Use more conservative bounds to prevent Jacobian explosion
+    y_vals = th.clamp(y_vals, -0.99, 0.99)
 
     # Transform to original space: x = arctanh(y)
     # arctanh is numerically unstable near ±1, so we clamp
@@ -111,11 +114,18 @@ def squashed_gaussian_ray_integral_torch(
 
     # Quadratic form: (..., num_samples)
     quad_form = th.sum(diff.unsqueeze(-2) @ Sigma_inv.unsqueeze(-3) @ diff.unsqueeze(-1), dim=(-2, -1))
+    
+    # Clamp quadratic form to prevent exp underflow/overflow
+    quad_form = th.clamp(quad_form, max=50.0)
 
     gaussian_pdf = norm_const.unsqueeze(-1) * th.exp(-0.5 * quad_form)
 
     # Compute Jacobian: ∏ᵢ (1 / (1 - yᵢ²))
-    jacobian = th.prod(1.0 / (1.0 - y_vals**2), dim=-1)  # Shape: (..., num_samples)
+    # Use log-sum-exp trick for numerical stability
+    log_jacobian = -th.sum(th.log(1.0 - y_vals**2 + 1e-8), dim=-1)  # Shape: (..., num_samples)
+    # Clamp log_jacobian to prevent extreme values
+    log_jacobian = th.clamp(log_jacobian, max=10.0)  # exp(10) ≈ 22026, reasonable upper bound
+    jacobian = th.exp(log_jacobian)
 
     # Squashed Gaussian PDF
     squashed_pdf = gaussian_pdf * jacobian
@@ -129,6 +139,9 @@ def squashed_gaussian_ray_integral_torch(
     weights[..., -1] = 0.5
 
     integral = th.sum(squashed_pdf * weights, dim=-1) * dt
+
+    # Clamp final result to prevent unrealistic values
+    integral = th.clamp(integral, min=1e-10, max=1e3)
 
     return integral
 
