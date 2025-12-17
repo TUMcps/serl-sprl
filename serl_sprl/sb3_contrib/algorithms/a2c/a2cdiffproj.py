@@ -9,7 +9,7 @@ from stable_baselines3.common.type_aliases import GymEnv, MaybeCallback, Schedul
 from stable_baselines3.common.utils import explained_variance
 from torch.nn import functional as F
 
-from serl_sprl.sb3_contrib.algorithms.a2c.policies import ActorCriticPolicy
+from serl_sprl.sb3_contrib.sprl_policies import ActorCriticPolicy
 from serl_sprl.sb3_contrib.algorithms.on_policy_algorithm import OnPolicyAlgorithm
 
 # from stable_baselines3.common.buffers import RolloutBuffer
