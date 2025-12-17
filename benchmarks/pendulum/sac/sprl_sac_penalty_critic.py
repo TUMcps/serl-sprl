@@ -1,6 +1,14 @@
 import argparse
 
-import common
+import sys
+from pathlib import Path
+
+# Add project root to Python path (must be before other imports)
+project_root = Path(__file__).parent.parent.parent.parent
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
+
+from benchmarks.pendulum import common
 import gymnasium as gym
 
 from serl_sprl.benchmarking.base import Experiment

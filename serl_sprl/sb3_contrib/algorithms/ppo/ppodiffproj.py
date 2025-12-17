@@ -10,7 +10,7 @@ from stable_baselines3.common.utils import FloatSchedule, explained_variance
 from torch.nn import functional as F
 
 from serl_sprl.sb3_contrib.algorithms.on_policy_algorithm import OnPolicyAlgorithm
-from serl_sprl.sb3_contrib.algorithms.ppo.policies import ActorCriticPolicy
+from serl_sprl.sb3_contrib.sprl_policies import ActorCriticPolicy
 
 # from stable_baselines3.common.buffers import RolloutBuffer
 from serl_sprl.sb3_contrib.buffers import RolloutBufferSafe
