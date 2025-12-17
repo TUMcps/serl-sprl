@@ -11,7 +11,7 @@ from stable_baselines3.common.type_aliases import GymEnv, MaybeCallback, Schedul
 from stable_baselines3.common.utils import FloatSchedule, explained_variance
 from torch.nn import functional as F
 
-from serl_sprl.sb3_contrib.common_policies import ActorCriticPolicy
+from serl_sprl.sb3_contrib.serl_policies import ActorCriticPolicy
 
 SelfPPO = TypeVar("SelfPPO", bound="PPO")
 
