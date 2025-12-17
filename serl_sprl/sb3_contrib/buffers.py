@@ -190,6 +190,7 @@ class RolloutBufferSafe(BaseBuffer):
         punishment: np.ndarray,
         episode_start: np.ndarray,
         value: th.Tensor,
+        value_penalty: th.Tensor,
         log_prob: th.Tensor,
         log_prob_original: th.Tensor,
     ) -> None:
@@ -203,6 +204,7 @@ class RolloutBufferSafe(BaseBuffer):
         :param episode_start: Start of episode signal.
         :param value: estimated value of the current state
             following the current policy.
+        :param value_penalty: estimated penalty value of the current state
         :param log_prob: log probability of the action
             following the current policy.
         :param log_prob_original: original log probability of the action
@@ -235,6 +237,7 @@ class RolloutBufferSafe(BaseBuffer):
 
         # Convert tensor values to numpy with proper dtype
         self.values[self.pos] = value.clone().cpu().numpy().astype(self._dtype).flatten()
+        self.values_penalty[self.pos] = value_penalty.clone().cpu().numpy().astype(self._dtype).flatten()
         self.log_probs[self.pos] = log_prob.clone().cpu().numpy().astype(self._dtype)
         self.log_probs_original[self.pos] = log_prob_original.clone().cpu().numpy().astype(self._dtype)
 

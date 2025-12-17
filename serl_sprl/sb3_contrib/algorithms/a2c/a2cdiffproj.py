@@ -201,7 +201,7 @@ class A2CDiffProj(OnPolicyAlgorithm):
             loss = policy_loss + self.ent_coef * entropy_loss + self.vf_coef * value_loss
             if self.use_penalty_critic:
                 loss += value_loss_penalty * self.vf_coef
-                loss += (advantages_penalty * orig_log_prob).mean()
+                loss -= (advantages_penalty * orig_log_prob).mean()
 
             if self.use_per_sample_loss:
                 loss += self.penalty_factor * proj_loss.mean()

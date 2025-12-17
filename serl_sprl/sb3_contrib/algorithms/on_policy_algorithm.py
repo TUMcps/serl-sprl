@@ -187,7 +187,7 @@ class OnPolicyAlgorithm(BaseAlgorithm):
                 # Convert to pytorch tensor or to TensorDict
                 obs_tensor = obs_as_tensor(self._last_obs, self.device)
                 state_tensor = obs_as_tensor(self._last_states, self.device)
-                actions, values, log_probs, log_probs_orig = self.policy(obs=obs_tensor, state=state_tensor)
+                actions, values, penalty_values, log_probs, log_probs_orig = self.policy(obs=obs_tensor, state=state_tensor)
             actions = actions.cpu().numpy()
 
             # Rescale and perform action
@@ -246,6 +246,7 @@ class OnPolicyAlgorithm(BaseAlgorithm):
                 getattr(self.policy, "last_punishments"),
                 self._last_episode_starts,  # type: ignore[arg-type]
                 values,
+                penalty_values,
                 log_probs,
                 log_probs_orig,
             )
