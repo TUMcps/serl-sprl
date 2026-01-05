@@ -1,4 +1,5 @@
 import sys
+import argparse
 from pathlib import Path
 
 # Add project root to Python path (must be before other imports)
@@ -15,7 +16,7 @@ from serl_sprl.envs.pendulum.pendulum import PendulumEnvConfig, PendulumProjConf
 from serl_sprl.sb3_contrib.algorithm_configs import PPODiffProjConfig
 
 
-def main(penalty_factor: float):
+def main(penalty_factor: float, seeds: list):
     env_config = PendulumEnvConfig(randomize_env=True)
     proj_config = PendulumProjConfig()
 
@@ -38,7 +39,7 @@ def main(penalty_factor: float):
         env_config=env_config,
         algorithm_config=algorithm_config,
         proj_config=proj_config,
-        seeds=common.get_seeds_ppo(),
+        seeds=seeds,
         tag=path,
     )  # the seeds are legacy code from previous experiments
     experiment.run_training(tags=["SPRL", "Pendulum", "PPO", "PenaltyCritic"])
@@ -46,6 +47,15 @@ def main(penalty_factor: float):
 
 
 if __name__ == "__main__":
-    penalty_factors = [0.1, 0.5, 1.0, 2.0]
-    for penalty_factor in penalty_factors:
-        main(penalty_factor)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--penalty_factor", type=float, default=None, required=False)
+    parser.add_argument("--seeds", type=common.parse_seeds, default=common.get_seeds_ppo(), required=False)
+    args, _ = parser.parse_known_args()
+    args = vars(args)
+    if args["penalty_factor"] is not None:
+        main(args["penalty_factor"], args["seeds"])
+    else:
+        penalty_factors = [0.1]
+        for penalty_factor in penalty_factors:
+            main(penalty_factor, args["seeds"])
+

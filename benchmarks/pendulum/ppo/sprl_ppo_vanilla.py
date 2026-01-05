@@ -41,8 +41,8 @@ def main():
         seeds=common.get_seeds_ppo(),
         tag=path,
     )
-    experiment.run_training(tags=["SPRL", "Pendulum", "PPO", "Vanilla"])
-    experiment.run_evaluation()
+    # experiment.run_training(tags=["SPRL", "Pendulum", "PPO", "Vanilla"])
+    experiment.run_evaluation(deployment_approaches=["unsafe"])
 
 
 if __name__ == "__main__":
