@@ -13,6 +13,7 @@ from stable_baselines3.common.type_aliases import PyTorchObs, Schedule
 from torch import nn
 
 from serl_sprl.projection.base import BaseProjectionSafeguard
+from serl_sprl.sb3_contrib.common import MlpExtractor
 from serl_sprl.sb3_contrib.distributions import (
     BernoulliDistribution,
     CategoricalDistribution,
@@ -22,7 +23,6 @@ from serl_sprl.sb3_contrib.distributions import (
     StateDependentNoiseDistribution,
     make_proba_distribution,
 )
-from serl_sprl.sb3_contrib.common import MlpExtractor
 from serl_sprl.sb3_contrib.helpers import compute_gaussian_boundary_mass_torch
 
 
@@ -175,6 +175,9 @@ class ActorCriticPolicy(BasePolicy):
     def activate_projection(self) -> None:
         self.project_mean = True
 
+    def set_env(self, env) -> None:
+        self.env = env
+
     def _get_constructor_parameters(self) -> Dict[str, Any]:
         data = super()._get_constructor_parameters()
 
@@ -323,7 +326,7 @@ class ActorCriticPolicy(BasePolicy):
                 safe_actions = safe_actions.squeeze(0)
             safe_actions = safe_actions.detach().cpu().numpy()
             action_distance = np.linalg.norm(safe_actions - actions_array[i], 2)
-            punishment = - (action_distance**2) * self._penalty_factor
+            punishment = -(action_distance**2) * self._penalty_factor
             if self.use_penalty_critic:
                 punishments[i] = punishment
             if action_distance > 1e-4:
