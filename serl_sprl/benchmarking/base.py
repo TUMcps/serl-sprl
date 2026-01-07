@@ -95,12 +95,18 @@ class Experiment:
             )
             wandb.finish()
 
-    def run_evaluation(self, deployment_approaches: list = ["safe", "unsafe"]):
+    def run_evaluation(self, seeds: list, deployment_approaches: list = ["safe", "unsafe"]):
         callback = DeploySafetyCallback()
         original_approach = self.env_factory.approach
         n_existing_models = len(
             [name for name in os.listdir(self.model_dir) if os.path.isdir(os.path.join(self.model_dir, name))]
         )
+        if n_existing_models < len(seeds):
+            raise ValueError(
+                f"Not enough trained models found in {self.model_dir}. \
+                Expected at least {len(seeds)}, but found {n_existing_models}."
+            )
+
         for deployment_approach in deployment_approaches:
             if deployment_approach == "unsafe":
                 self.env_factory.set_approach("baseline")
@@ -123,7 +129,7 @@ class Experiment:
                             Please remove them before running evaluation again."
                         )
 
-                model_path = self.model_dir + str(n_existing_models - (i - 1)) + "/model"
+                model_path = self.model_dir + str(seeds[i - 1]) + "/model"
                 model = self.algorithm_config.get("algorithm").load(path=model_path, env=env)
                 if original_approach == "sprl":
                     if deployment_approach == "unsafe":

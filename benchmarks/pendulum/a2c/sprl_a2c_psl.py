@@ -43,7 +43,7 @@ def main(penalty_factor: float, seeds: list):
         tag=path,
     )
     experiment.run_training(tags=["SPRL", "Pendulum", "A2C", "PSL"])
-    experiment.run_evaluation()
+    experiment.run_evaluation(seeds=seeds)
 
 
 if __name__ == "__main__":
