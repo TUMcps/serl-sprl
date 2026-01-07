@@ -30,17 +30,18 @@ def main(penalty_factor: float):
         policy_kwargs=common.get_policy_kwargs_a2c(),
     )
     path = f"SERL/Pendulum/A2C/Penalty/{penalty_factor}"
+    seeds = common.get_seeds_a2c()
     env_factory = EnvCreatorFactory(approach="serl", improvement_strategy="penalty", env_id=env_config.id)
     experiment = Experiment(
         env_factory=env_factory,
         env_config=env_config,
         algorithm_config=algorithm_config,
         proj_config=proj_config,
-        seeds=common.get_seeds_a2c(),
+        seeds=seeds,
         tag=path,
     )
     experiment.run_training(tags=["SERL", "Pendulum", "A2C", "Penalty"])
-    experiment.run_evaluation()
+    experiment.run_evaluation(seeds=seeds)
 
 
 if __name__ == "__main__":

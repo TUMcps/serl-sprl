@@ -6,9 +6,9 @@ project_root = Path(__file__).parent.parent.parent.parent
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-from benchmarks.seeker import common
 import gymnasium as gym
 
+from benchmarks.seeker import common
 from serl_sprl.benchmarking.base import Experiment
 from serl_sprl.benchmarking.environments import EnvCreatorFactory
 from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig, SeekerProjConfig
@@ -31,17 +31,18 @@ def main():
         policy_kwargs=common.get_policy_kwargs_a2c(),
     )
     path = "SERL/Seeker/A2C/Vanilla"
+    seeds = common.get_seeds_a2c()
     env_factory = EnvCreatorFactory(approach="serl", improvement_strategy="none", env_id=env_config.id)
     experiment = Experiment(
         env_factory=env_factory,
         env_config=env_config,
         algorithm_config=algorithm_config,
         proj_config=proj_config,
-        seeds=common.get_seeds_a2c(),
+        seeds=seeds,
         tag=path,
     )
     experiment.run_training(tags=["SERL", "Seeker", "A2C", "Vanilla"])
-    experiment.run_evaluation()
+    experiment.run_evaluation(seeds=seeds)
 
 
 if __name__ == "__main__":

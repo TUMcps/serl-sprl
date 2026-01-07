@@ -7,9 +7,9 @@ project_root = Path(__file__).parent.parent.parent.parent
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-from benchmarks.seeker import common
 import gymnasium as gym
 
+from benchmarks.seeker import common
 from serl_sprl.benchmarking.base import Experiment
 from serl_sprl.benchmarking.environments import EnvCreatorFactory
 from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig, SeekerProjConfig
@@ -43,7 +43,7 @@ def main(penalty_factor: float, seeds: list):
         tag=path,
     )
     experiment.run_training(tags=["SPRL", "Seeker", "SAC", "PSL"])
-    experiment.run_evaluation()
+    experiment.run_evaluation(seeds=seeds)
 
 
 if __name__ == "__main__":

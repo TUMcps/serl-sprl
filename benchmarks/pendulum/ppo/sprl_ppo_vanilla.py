@@ -32,17 +32,18 @@ def main():
         policy_kwargs=common.get_policy_kwargs_ppo(),
     )
     path = "SPRL/Pendulum/PPO/Vanilla"
+    seeds = common.get_seeds_ppo()
     env_factory = EnvCreatorFactory(approach="sprl", improvement_strategy="none", env_id=env_config.id)
     experiment = Experiment(
         env_factory=env_factory,
         env_config=env_config,
         algorithm_config=algorithm_config,
         proj_config=proj_config,
-        seeds=common.get_seeds_ppo(),
+        seeds=seeds,
         tag=path,
     )
     # experiment.run_training(tags=["SPRL", "Pendulum", "PPO", "Vanilla"])
-    experiment.run_evaluation(deployment_approaches=["unsafe"])
+    experiment.run_evaluation(seeds=seeds)
 
 
 if __name__ == "__main__":
