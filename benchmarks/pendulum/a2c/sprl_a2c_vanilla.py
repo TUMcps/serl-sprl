@@ -41,7 +41,7 @@ def main():
         seeds=common.get_seeds_a2c(),
         tag=path,
     )
-    experiment.run_training(tags=["SPRL", "Pendulum", "A2C", "Vanilla"])
+    # experiment.run_training(tags=["SPRL", "Pendulum", "A2C", "Vanilla"])
     experiment.run_evaluation()
 
 

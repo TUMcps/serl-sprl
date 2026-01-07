@@ -17,8 +17,6 @@ from serl_sprl.benchmarking.environments import EnvCreatorFactory
 from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig, SeekerProjConfig
 from serl_sprl.sb3_contrib.algorithm_configs import PPODiffProjConfig
 
-th.set_default_dtype(th.float64)
-
 
 def main(penalty_factor: float, seeds: list):
     env_config = SeekerEnvConfig(randomize_env=True, dtype=np.float64)

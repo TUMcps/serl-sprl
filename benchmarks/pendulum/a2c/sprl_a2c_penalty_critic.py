@@ -1,5 +1,5 @@
-import sys
 import argparse
+import sys
 from pathlib import Path
 
 # Add project root to Python path (must be before other imports)
@@ -7,9 +7,9 @@ project_root = Path(__file__).parent.parent.parent.parent
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-from benchmarks.pendulum import common
 import gymnasium as gym
 
+from benchmarks.pendulum import common
 from serl_sprl.benchmarking.base import Experiment
 from serl_sprl.benchmarking.environments import EnvCreatorFactory
 from serl_sprl.envs.pendulum.pendulum import PendulumEnvConfig, PendulumProjConfig
@@ -42,7 +42,7 @@ def main(penalty_factor: float, seeds: list):
         seeds=seeds,
         tag=path,
     )  # the seeds are legacy code from previous experiments
-    experiment.run_training(tags=["SPRL", "Pendulum", "A2C", "PenaltyCritic"])
+    # experiment.run_training(tags=["SPRL", "Pendulum", "A2C", "PenaltyCritic"])
     experiment.run_evaluation()
 
 
@@ -58,4 +58,3 @@ if __name__ == "__main__":
         penalty_factors = [0.1]
         for penalty_factor in penalty_factors:
             main(penalty_factor, args["seeds"])
-

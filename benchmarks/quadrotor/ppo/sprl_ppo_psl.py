@@ -43,7 +43,7 @@ def main(penalty_factor: float, seeds: list):
         seeds=seeds,
         tag=path,
     )  # the seeds are legacy code from previous experiments
-    experiment.run_training(tags=["SPRL", "Quadrotor", "PPO", "PSL"])
+    # experiment.run_training(tags=["SPRL", "Quadrotor", "PPO", "PSL"])
     experiment.run_evaluation()
 
 
@@ -56,6 +56,6 @@ if __name__ == "__main__":
     if args["penalty_factor"] is not None:
         main(args["penalty_factor"], args["seeds"])
     else:
-        penalty_factors = [0.1]
+        penalty_factors = [2.0]
         for penalty_factor in penalty_factors:
             main(penalty_factor, args["seeds"])

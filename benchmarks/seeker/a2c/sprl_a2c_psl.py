@@ -17,8 +17,6 @@ from serl_sprl.benchmarking.environments import EnvCreatorFactory
 from serl_sprl.envs.seeker.seeker_point_mass import SeekerEnvConfig, SeekerProjConfig
 from serl_sprl.sb3_contrib.algorithm_configs import A2CDiffProjConfig
 
-th.set_default_dtype(th.float64)
-
 
 def main(penalty_factor: float, seeds: list):
     env_config = SeekerEnvConfig(randomize_env=True, dtype=np.float64)
@@ -61,6 +59,6 @@ if __name__ == "__main__":
     if args["penalty_factor"] is not None:
         main(args["penalty_factor"], args["seeds"])
     else:
-        penalty_factors = [0.1]
+        penalty_factors = [2.0]
         for penalty_factor in penalty_factors:
             main(penalty_factor, args["seeds"])
