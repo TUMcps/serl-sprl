@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple, Type, Union
 
 import numpy as np
 import torch as th
+from continuoussets.convexsets import Zonotope
 from gymnasium import spaces
 from stable_baselines3.common.policies import BasePolicy
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor, FlattenExtractor, NatureCNN
@@ -321,7 +322,7 @@ class ActorCriticPolicy(BasePolicy):
         actions_array = actions.detach().cpu().numpy()
         self.last_unsafe_actions = deepcopy(actions_array)
         for i in range(len(obs)):
-            safe_actions = self.safeguard.project_policy_action(state[i].to(actions.dtype), actions[i])
+            safe_actions, safe_action_set = self.safeguard.project_policy_action(state[i].to(actions.dtype), actions[i])
             if len(safe_actions.shape) == 2:
                 safe_actions = safe_actions.squeeze(0)
             safe_actions = safe_actions.detach().cpu().numpy()
@@ -356,7 +357,7 @@ class ActorCriticPolicy(BasePolicy):
             actions[i, :] = th.Tensor(safe_actions)
         self.last_punishments = punishments
         self.last_projected = policy_projected
-        return actions, values, penalty_values, log_prob, orig_log_prob
+        return actions, values, penalty_values, log_prob, orig_log_prob, safe_action_set
 
     def extract_features(  # type: ignore[override]
         self, obs: PyTorchObs, features_extractor: Optional[BaseFeaturesExtractor] = None
@@ -385,7 +386,9 @@ class ActorCriticPolicy(BasePolicy):
             penalty_vf_features = super().extract_features(obs, self.penalty_vf_features_extractor)
             return pi_features, vf_features, penalty_vf_features
 
-    def _get_action_dist_from_latent(self, latent_pi: th.Tensor, state: th.Tensor) -> Tuple[Distribution, th.Tensor]:
+    def _get_action_dist_from_latent(
+        self, latent_pi: th.Tensor, state: th.Tensor, safe_action_set: Optional[list[Zonotope]] = None
+    ) -> Tuple[Distribution, th.Tensor]:
         """
         Retrieve action distribution given the latent codes.
 
@@ -400,7 +403,9 @@ class ActorCriticPolicy(BasePolicy):
         if self.use_per_sample_loss:
             # We only project here to obtain the projection loss.
             # However, we continue to use the unprojected mean for the action distribution.
-            safe_mean_actions = self.safeguard.project_policy_action(state.to(mean_actions.dtype), mean_actions)
+            safe_mean_actions, _ = self.safeguard.project_policy_action(
+                state.to(mean_actions.dtype), mean_actions, safe_action_set=safe_action_set
+            )
             projection_loss = th.square(distance(mean_actions, safe_mean_actions))
 
         if th.isnan(self.log_std).any():
@@ -437,7 +442,12 @@ class ActorCriticPolicy(BasePolicy):
         return self.get_distribution(observation).get_actions(deterministic=deterministic)
 
     def evaluate_actions(
-        self, obs: PyTorchObs, states: th.Tensor, actions: th.Tensor, safe_actions: Optional[th.Tensor] = None
+        self,
+        obs: PyTorchObs,
+        states: th.Tensor,
+        actions: th.Tensor,
+        safe_actions: Optional[th.Tensor] = None,
+        safe_action_set: Optional[list[Zonotope]] = None,
     ) -> Tuple[th.Tensor, th.Tensor, Optional[th.Tensor], Optional[th.Tensor]]:
         """
         Evaluate actions according to the current policy,
@@ -457,7 +467,9 @@ class ActorCriticPolicy(BasePolicy):
             latent_pi = self.mlp_extractor.forward_actor(pi_features)
             latent_vf = self.mlp_extractor.forward_critic(vf_features)
             latent_vf_penalty = self.mlp_extractor.forward_penalty_critic(penalty_vf_features)
-        distribution, projection_loss = self._get_action_dist_from_latent(latent_pi, states)
+        distribution, projection_loss = self._get_action_dist_from_latent(
+            latent_pi, states, safe_action_set=safe_action_set
+        )
 
         log_prob = distribution.log_prob(actions)
         # If projected, compute cumulative mass at boundary point

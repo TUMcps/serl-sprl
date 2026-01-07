@@ -30,6 +30,11 @@ class BaseProjectionSafeguard:
     def project_action(self, state: np.ndarray, action: np.ndarray) -> np.ndarray:
         raise NotImplementedError
 
+    def project_policy_action(
+        self, state: th.Tensor, mean_actions: th.Tensor, safe_action_set: Optional[list[Zonotope]] = None
+    ) -> tuple[th.Tensor, Optional[list[Zonotope]]]:
+        raise NotImplementedError
+
     def get_projection_config(self) -> dict:
         raise NotImplementedError
 
@@ -77,6 +82,12 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
         self.prob.solve(verbose=False, solver=cp.GUROBI, TimeLimit=1.0)
         safe_action = self.u.value
         return safe_action
+
+    def project_policy_action(
+        self, state: th.Tensor, mean_actions: th.Tensor, safe_action_set: Optional[list[Zonotope]] = None
+    ) -> th.Tensor:
+        # Project the action using the projection layer
+        return self.projection_layer_zono(mean_actions, state)[0], safe_action_set
 
     def get_projection_config(self) -> dict:
         from serl_sprl.envs.safe_region import ControlInvariantSetZonotope
@@ -142,8 +153,9 @@ class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
         # Project the action using the projection layer
         info = self.env.unwrapped.get_info()
 
-        if len(obs.shape) == 1:
-            safe_action_set = self.safe_set_calculator.compute_input_set(obs.detach().cpu().numpy(), info)
+        if safe_action_set is None:
+            # During "collect_rollouts" we compute the safe action set here
+            safe_action_set = self.safe_set_calculator.compute_input_set(obs.detach().cpu().numpy().flatten(), info)
             self.current_safe_action_set = safe_action_set
             c_safe_tensor = th.tensor(safe_action_set.c).flatten()
             G_safe_tensor = th.tensor(safe_action_set.G)

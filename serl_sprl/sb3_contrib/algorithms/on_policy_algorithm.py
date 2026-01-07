@@ -190,7 +190,7 @@ class OnPolicyAlgorithm(BaseAlgorithm):
                 # Convert to pytorch tensor or to TensorDict
                 obs_tensor = obs_as_tensor(self._last_obs, self.device)
                 state_tensor = obs_as_tensor(self._last_states, self.device)
-                actions, values, penalty_values, log_probs, log_probs_orig = self.policy(
+                actions, values, penalty_values, log_probs, log_probs_orig, safe_action_set = self.policy(
                     obs=obs_tensor, state=state_tensor
                 )
             actions = actions.cpu().numpy()
@@ -242,6 +242,30 @@ class OnPolicyAlgorithm(BaseAlgorithm):
                         terminal_value = self.policy.predict_values(terminal_obs)[0]  # type: ignore[arg-type]
                     rewards[idx] += self.gamma * terminal_value
 
+            # Extract safe action set data if available
+            safe_action_set_center = None
+            safe_action_set_generator = None
+            if safe_action_set is not None and len(safe_action_set) > 0:
+                # safe_action_set is a list of Zonotopes (one per env)
+                # Extract centers and generators, converting to proper dtype
+                centers = []
+                generators = []
+                for sas in safe_action_set:
+                    if sas is not None:
+                        centers.append(sas.c.astype(self.rollout_buffer._dtype))
+                        generators.append(sas.G.astype(self.rollout_buffer._dtype))
+                    else:
+                        # Use zeros if no safe action set
+                        centers.append(np.zeros(self.action_space.shape[0], dtype=self.rollout_buffer._dtype))
+                        generators.append(
+                            np.zeros(
+                                (self.action_space.shape[0], self.action_space.shape[0]),
+                                dtype=self.rollout_buffer._dtype,
+                            )
+                        )
+                safe_action_set_center = np.array(centers, dtype=self.rollout_buffer._dtype)
+                safe_action_set_generator = np.array(generators, dtype=self.rollout_buffer._dtype)
+
             rollout_buffer.add(
                 self._last_obs,  # type: ignore[arg-type]
                 self._last_states,  # type: ignore[arg-type]
@@ -254,6 +278,8 @@ class OnPolicyAlgorithm(BaseAlgorithm):
                 penalty_values,
                 log_probs,
                 log_probs_orig,
+                safe_action_set_center,
+                safe_action_set_generator,
             )
             self._last_obs = new_obs  # type: ignore[assignment]
             self._last_states = new_states

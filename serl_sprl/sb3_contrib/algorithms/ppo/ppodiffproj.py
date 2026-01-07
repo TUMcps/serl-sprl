@@ -3,6 +3,7 @@ from typing import Any, ClassVar, Optional, TypeVar, Union
 
 import numpy as np
 import torch as th
+from continuoussets.convexsets import Zonotope
 from gymnasium import spaces
 from stable_baselines3.common.policies import ActorCriticCnnPolicy, BasePolicy, MultiInputActorCriticPolicy
 from stable_baselines3.common.type_aliases import GymEnv, MaybeCallback, Schedule
@@ -10,11 +11,11 @@ from stable_baselines3.common.utils import FloatSchedule, explained_variance
 from torch.nn import functional as F
 
 from serl_sprl.sb3_contrib.algorithms.on_policy_algorithm import OnPolicyAlgorithm
-from serl_sprl.sb3_contrib.sprl_policies import ActorCriticPolicy
 
 # from stable_baselines3.common.buffers import RolloutBuffer
 from serl_sprl.sb3_contrib.buffers import RolloutBufferSafe
 from serl_sprl.sb3_contrib.helpers import get_buffer_dtype, setup_dtype
+from serl_sprl.sb3_contrib.sprl_policies import ActorCriticPolicy
 
 SelfPPO = TypeVar("SelfPPO", bound="PPODiffProj")
 
@@ -237,13 +238,21 @@ class PPODiffProj(OnPolicyAlgorithm):
             for rollout_data in self.rollout_buffer.get(self.batch_size):
                 actions = rollout_data.actions
                 safe_actions = rollout_data.safe_actions
+                safe_action_set = [
+                    Zonotope(c=center.numpy(), G=generator.numpy())
+                    for center, generator in zip(
+                        rollout_data.safe_action_set_centers, rollout_data.safe_action_set_generators
+                    )
+                ]
 
                 if isinstance(self.action_space, spaces.Discrete):
                     # Convert discrete action from float to long
                     actions = rollout_data.actions.long().flatten()
 
                 values, penalty_values, hybrid_log_prob, orig_log_prob, entropy, proj_loss = (
-                    self.policy.evaluate_actions(rollout_data.observations, rollout_data.states, actions, safe_actions)
+                    self.policy.evaluate_actions(
+                        rollout_data.observations, rollout_data.states, actions, safe_actions, safe_action_set
+                    )
                 )
 
                 values = values.flatten()
@@ -310,7 +319,7 @@ class PPODiffProj(OnPolicyAlgorithm):
                     ratio_orig = th.exp(orig_log_prob - rollout_data.old_log_prob_original)
                     policy_loss_orig_1 = advantages_penalty * ratio_orig
                     policy_loss_orig_2 = advantages_penalty * th.clamp(ratio_orig, 1 - clip_range, 1 + clip_range)
-                    policy_loss_penalty = - th.min(policy_loss_orig_1, policy_loss_orig_2).mean()
+                    policy_loss_penalty = -th.min(policy_loss_orig_1, policy_loss_orig_2).mean()
                     loss += policy_loss_penalty
 
                 # Calculate approximate form of reverse KL Divergence for early stopping

@@ -32,6 +32,8 @@ class RolloutBufferSamplesSafe(NamedTuple):
     advantages_penalty: th.Tensor
     returns: th.Tensor
     returns_penalty: th.Tensor
+    safe_action_set_centers: th.Tensor
+    safe_action_set_generators: th.Tensor
 
 
 class ReplayBufferSamplesLoss(NamedTuple):
@@ -86,6 +88,8 @@ class RolloutBufferSafe(BaseBuffer):
     log_probs_original: np.ndarray
     values: np.ndarray
     values_penalty: np.ndarray
+    safe_action_set_centers: np.ndarray
+    safe_action_set_generators: np.ndarray
 
     def __init__(
         self,
@@ -124,6 +128,11 @@ class RolloutBufferSafe(BaseBuffer):
         self.log_probs_original = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
         self.advantages = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
         self.advantages_penalty = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
+        # Storage for safe action sets (Zonotope centers and generators)
+        self.safe_action_set_centers = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=self._dtype)
+        self.safe_action_set_generators = np.zeros(
+            (self.buffer_size, self.n_envs, self.action_dim, self.action_dim), dtype=self._dtype
+        )
         self.generator_ready = False
         super().reset()
 
@@ -195,6 +204,8 @@ class RolloutBufferSafe(BaseBuffer):
         value_penalty: th.Tensor,
         log_prob: th.Tensor,
         log_prob_original: th.Tensor,
+        safe_action_set_center: Optional[np.ndarray] = None,
+        safe_action_set_generator: Optional[np.ndarray] = None,
     ) -> None:
         """
         :param obs: Observation
@@ -243,6 +254,12 @@ class RolloutBufferSafe(BaseBuffer):
         self.log_probs[self.pos] = log_prob.clone().cpu().numpy().astype(self._dtype)
         self.log_probs_original[self.pos] = log_prob_original.clone().cpu().numpy().astype(self._dtype)
 
+        # Store safe action set if provided
+        if safe_action_set_center is not None:
+            self.safe_action_set_centers[self.pos] = safe_action_set_center
+        if safe_action_set_generator is not None:
+            self.safe_action_set_generators[self.pos] = safe_action_set_generator
+
         self.pos += 1
         if self.pos == self.buffer_size:
             self.full = True
@@ -265,6 +282,8 @@ class RolloutBufferSafe(BaseBuffer):
                 "advantages_penalty",
                 "returns",
                 "returns_penalty",
+                "safe_action_set_centers",
+                "safe_action_set_generators",
             ]
 
             # Swap and flatten standard tensors
@@ -299,6 +318,8 @@ class RolloutBufferSafe(BaseBuffer):
             self.advantages_penalty[batch_inds].flatten(),
             self.returns[batch_inds].flatten(),
             self.returns_penalty[batch_inds].flatten(),
+            self.safe_action_set_centers[batch_inds],
+            self.safe_action_set_generators[batch_inds],
         )
 
         # Convert all data to torch tensors with proper dtype

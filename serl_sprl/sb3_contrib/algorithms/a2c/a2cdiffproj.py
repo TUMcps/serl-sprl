@@ -1,6 +1,7 @@
 from typing import Any, ClassVar, Dict, Optional, Type, TypeVar, Union
 
 import torch as th
+from continuoussets.convexsets import Zonotope
 from gymnasium import spaces
 
 # from stable_baselines3.common.on_policy_algorithm import OnPolicyAlgorithm
@@ -9,11 +10,11 @@ from stable_baselines3.common.type_aliases import GymEnv, MaybeCallback, Schedul
 from stable_baselines3.common.utils import explained_variance
 from torch.nn import functional as F
 
-from serl_sprl.sb3_contrib.sprl_policies import ActorCriticPolicy
 from serl_sprl.sb3_contrib.algorithms.on_policy_algorithm import OnPolicyAlgorithm
 
 # from stable_baselines3.common.buffers import RolloutBuffer
 from serl_sprl.sb3_contrib.buffers import RolloutBufferSafe
+from serl_sprl.sb3_contrib.sprl_policies import ActorCriticPolicy
 
 SelfA2C = TypeVar("SelfA2C", bound="A2CDiffProj")
 
@@ -159,6 +160,13 @@ class A2CDiffProj(OnPolicyAlgorithm):
 
         # This will only loop once (get all data in one go)
         for rollout_data in self.rollout_buffer.get(batch_size=None):
+            # Get safe action sets from buffer
+            safe_action_set = [
+                Zonotope(c=center.numpy(), G=generator.numpy())
+                for center, generator in zip(
+                    rollout_data.safe_action_set_centers, rollout_data.safe_action_set_generators
+                )
+            ]
             # According to Gros et al, we use the unsafe actions for the policy update
             actions = rollout_data.actions
             safe_actions = rollout_data.safe_actions
@@ -167,7 +175,7 @@ class A2CDiffProj(OnPolicyAlgorithm):
                 actions = actions.long().flatten()
 
             values, penalty_values, hybrid_log_prob, orig_log_prob, entropy, proj_loss = self.policy.evaluate_actions(
-                rollout_data.observations, rollout_data.states, actions, safe_actions
+                rollout_data.observations, rollout_data.states, actions, safe_actions, safe_action_set
             )
             values = values.flatten()
             penalty_values = penalty_values.flatten()
