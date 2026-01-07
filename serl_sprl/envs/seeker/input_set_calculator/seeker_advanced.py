@@ -188,7 +188,7 @@ class SeekerSafeInputSetCalculator(RelevantInputSetCalculator, SafeInputCalculat
         if problem.status not in [cp.OPTIMAL]:
             raise ValueError(f"Safe input set cannot be calculated; Problem.status: {problem.status}")
 
-        result = Zonotope(G=G_U.value.T, c=c_U.value)
+        result = Zonotope(G=G_U.value.T.astype(np.float32), c=c_U.value.astype(np.float32))
         self._current_safe_input_set = result
 
         return result
