@@ -1,3 +1,5 @@
+from typing import Optional
+
 import cvxpy as cp
 import gymnasium as gym
 import numpy as np
@@ -76,10 +78,6 @@ class SafeStateSetProjectionSafeguard(BaseProjectionSafeguard):
         safe_action = self.u.value
         return safe_action
 
-    def project_policy_action(self, state: th.Tensor, mean_actions: th.Tensor) -> th.Tensor:
-        # Project the action using the projection layer
-        return self.projection_layer_zono(mean_actions, state)[0]
-
     def get_projection_config(self) -> dict:
         from serl_sprl.envs.safe_region import ControlInvariantSetZonotope
         from serl_sprl.sets import Zonotope
@@ -138,34 +136,31 @@ class SafeActionSetProjectionSafeguard(BaseProjectionSafeguard):
         safe_action = self.u.value
         return safe_action
 
-    def project_policy_action(self, obs: th.Tensor, mean_actions: th.Tensor) -> th.Tensor:
+    def project_policy_action(
+        self, obs: th.Tensor, mean_actions: th.Tensor, safe_action_set: Optional[list[Zonotope]] = None
+    ) -> th.Tensor:
         # Project the action using the projection layer
         info = self.env.unwrapped.get_info()
-        c_safe_tensors = []
-        G_safe_tensors = []
+
         if len(obs.shape) == 1:
             safe_action_set = self.safe_set_calculator.compute_input_set(obs.detach().cpu().numpy(), info)
             self.current_safe_action_set = safe_action_set
             c_safe_tensor = th.tensor(safe_action_set.c).flatten()
             G_safe_tensor = th.tensor(safe_action_set.G)
-            c_safe_tensors.append(c_safe_tensor)
-            G_safe_tensors.append(G_safe_tensor)
-        else:
-            # Cannot do this in parallel yet as cvxpy does not support batch solving
-            for o in obs:
-                safe_action_set = self.safe_set_calculator.compute_input_set(o.detach().cpu().numpy(), info)
-                self.current_safe_action_set = safe_action_set
-                c_safe_tensor = th.tensor(safe_action_set.c).flatten()
-                G_safe_tensor = th.tensor(safe_action_set.G)
-                c_safe_tensors.append(c_safe_tensor)
-                G_safe_tensors.append(G_safe_tensor)
 
-        c_safe_tensor = th.stack(c_safe_tensors)
-        G_safe_tensor = th.stack(G_safe_tensors)
+        else:
+            c_safe_list = [th.tensor(sas.c).flatten() for sas in safe_action_set]
+            G_safe_list = [th.tensor(sas.G) for sas in safe_action_set]
+            c_safe_tensor = th.stack(c_safe_list)
+            G_safe_tensor = th.stack(G_safe_list)
+
         safe_mean_actions = self.projection_layer_zono(
             mean_actions, c_safe_tensor.to(self.device), G_safe_tensor.to(self.device)
         )[0]
-        return safe_mean_actions
+
+        if not isinstance(safe_action_set, list):
+            safe_action_set = [safe_action_set]
+        return safe_mean_actions, safe_action_set
 
     def get_projection_config(self) -> dict:
         config = dict()

@@ -206,13 +206,15 @@ class TD3Policy(BasePolicy):
             )
         self.project_policy_action = True
 
-    def project_actions(self, mean_actions, state):
+    def project_actions(self, mean_actions, state, safe_action_set: list = None):
         projection_loss = th.zeros((len(mean_actions),), dtype=th.float32)
         distance = th.nn.PairwiseDistance(p=2)  # compute pairwise norm between mean of distribution and safe action
 
         if self.project_policy_action:
             try:
-                safe_mean_actions = self.safeguard.project_policy_action(state, mean_actions)
+                safe_mean_actions, safe_action_set = self.safeguard.project_policy_action(
+                    state, mean_actions, safe_action_set
+                )
             except Exception as e:
                 print(f"Error projecting policy action: {e}")
                 print(state)
@@ -222,7 +224,7 @@ class TD3Policy(BasePolicy):
             projection_loss = th.square(distance(mean_actions, safe_mean_actions))
 
             mean_actions = safe_mean_actions
-        return mean_actions, projection_loss
+        return mean_actions, projection_loss, safe_action_set
 
     def _build(self, lr_schedule: Schedule) -> None:
         # Create actor and target

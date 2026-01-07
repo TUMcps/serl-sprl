@@ -609,7 +609,7 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
         learning_starts: int,
         action_noise: Optional[ActionNoise] = None,
         n_envs: int = 1,
-    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, list]:
         """
         Sample an action according to the exploration policy.
         This is either done by sampling the probability distribution of the policy,
@@ -634,7 +634,7 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
                 unsafe_action_scaled = self.policy.scale_action(unscaled_action)
                 # otherwise we will do the projection AFTER adding the noise
                 with th.set_grad_enabled(True):
-                    projected_action, proj_loss = self.policy.project_actions(
+                    projected_action, proj_loss, safe_action_set = self.policy.project_actions(
                         th.as_tensor(unscaled_action, dtype=th.float32, device=self.device),
                         th.as_tensor(self._last_state, dtype=th.float32, device=self.device),
                     )
@@ -662,7 +662,7 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
                     scaled_action = np.clip(scaled_action + action_noise(), -1, 1)
 
             with th.set_grad_enabled(True):
-                projected_scaled_action, proj_loss = self.policy.project_actions(
+                projected_scaled_action, proj_loss, safe_action_set = self.policy.project_actions(
                     th.as_tensor(scaled_action, dtype=th.float32, device=self.device),
                     th.as_tensor(self._last_state, dtype=th.float32, device=self.device),
                 )
@@ -681,9 +681,10 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
             # Discrete case, no need to normalize or clip
             buffer_action = unscaled_action
             action = buffer_action
+            safe_action_set = None
         setattr(self.policy, "last_projected", action_projected)
         proj_loss = proj_loss.detach().cpu().numpy()
-        return action, buffer_action, buffer_unsafe_action, action_projected, proj_loss
+        return action, buffer_action, buffer_unsafe_action, action_projected, proj_loss, safe_action_set
 
     def _dump_logs(self) -> None:
         """
@@ -727,6 +728,7 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
         dones: np.ndarray,
         proj_loss: Union[th.Tensor, np.ndarray],
         infos: List[Dict[str, Any]],
+        safe_action_set: Optional[list] = None,
     ) -> None:
         """
         Store transition in the replay buffer.
@@ -773,6 +775,29 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
                     if self._vec_normalize_env is not None:
                         next_obs[i] = self._vec_normalize_env.unnormalize_obs(next_obs[i, :])
 
+        # Extract safe action set data if available
+        safe_action_set_center = None
+        safe_action_set_generator = None
+        if safe_action_set is not None and len(safe_action_set) > 0:
+            # safe_action_set is a list of Zonotopes (one per env)
+            # Extract centers and generators, converting to proper dtype
+            centers = []
+            generators = []
+            for sas in safe_action_set:
+                if sas is not None:
+                    centers.append(sas.c.astype(self.replay_buffer._dtype))
+                    generators.append(sas.G.astype(self.replay_buffer._dtype))
+                else:
+                    # Use zeros if no safe action set
+                    centers.append(np.zeros(self.action_space.shape[0], dtype=self.replay_buffer._dtype))
+                    generators.append(
+                        np.zeros(
+                            (self.action_space.shape[0], self.action_space.shape[0]), dtype=self.replay_buffer._dtype
+                        )
+                    )
+            safe_action_set_center = np.array(centers, dtype=self.replay_buffer._dtype)
+            safe_action_set_generator = np.array(generators, dtype=self.replay_buffer._dtype)
+
         replay_buffer.add(
             obs=self._last_original_obs,  # type: ignore[arg-type]
             next_obs=next_obs,  # type: ignore[arg-type]
@@ -784,6 +809,8 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
             infos=infos,
             state=state,
             next_state=next_state,
+            safe_action_set_center=safe_action_set_center,
+            safe_action_set_generator=safe_action_set_generator,
         )
 
         self._last_obs = new_obs
@@ -853,12 +880,14 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
                     buffer_unsafe_actions,
                     corrected,
                     proj_loss,
+                    safe_action_set,
                 ) = self._sample_action_with_projection(learning_starts, action_noise, env.num_envs)
             else:
                 actions, buffer_actions = self._sample_action(learning_starts, action_noise, env.num_envs)
                 buffer_unsafe_actions = deepcopy(buffer_actions)
                 corrected = np.array([False for _ in range(self.n_envs)])
                 proj_loss = th.zeros((self.n_envs,))
+                safe_action_set = None
             # Rescale and perform action
             new_obs, rewards, dones, infos = env.step(actions)
             new_state = self.env.envs[0].get_wrapper_attr("state")
@@ -890,6 +919,7 @@ class OffPolicyAlgorithmSafe(BaseAlgorithm):
                 dones,
                 proj_loss,
                 infos,
+                safe_action_set,
             )
 
             self._update_current_progress_remaining(self.num_timesteps, self._total_timesteps)

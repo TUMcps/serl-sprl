@@ -2,6 +2,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple, Type, TypeVar, Un
 
 import numpy as np
 import torch as th
+from continuoussets.convexsets import Zonotope
 from gymnasium import spaces
 from stable_baselines3 import TD3
 from stable_baselines3.common.buffers import ReplayBuffer
@@ -194,14 +195,20 @@ class TD3DiffProj(OffPolicyAlgorithmSafe):
             self._n_updates += 1
             # Sample replay buffer
             replay_data = self.replay_buffer.sample(batch_size, env=self._vec_normalize_env)  # type: ignore[union-attr]
+            safe_action_set = [
+                Zonotope(c=center.numpy(), G=generator.numpy())
+                for center, generator in zip(
+                    replay_data.safe_action_set_centers, replay_data.safe_action_set_generators
+                )
+            ]
 
             with th.no_grad():
                 # Select action according to policy and add clipped noise
                 noise = replay_data.actions.clone().data.normal_(0, self.target_policy_noise)
                 noise = noise.clamp(-self.target_noise_clip, self.target_noise_clip)
                 next_actions = (self.actor_target(replay_data.next_observations) + noise).clamp(-1, 1)
-                safe_next_actions, _ = self.policy.project_actions(
-                    next_actions.to(th.float32), replay_data.next_states.to(th.float32)
+                safe_next_actions, _, _ = self.policy.project_actions(
+                    next_actions.to(th.float32), replay_data.next_states.to(th.float32), safe_action_set=safe_action_set
                 )
 
                 # Compute the next Q-values: min over all critics targets
@@ -253,7 +260,9 @@ class TD3DiffProj(OffPolicyAlgorithmSafe):
             if self._n_updates % self.policy_delay == 0:
                 # Compute actor loss
                 unsafe_actions = self.actor(replay_data.observations)
-                safe_actions, proj_loss = self.policy.project_actions(unsafe_actions, replay_data.states)
+                safe_actions, proj_loss, _ = self.policy.project_actions(
+                    unsafe_actions, replay_data.states, safe_action_set=safe_action_set
+                )
                 proj_losses.append(proj_loss.mean().item())
                 actor_loss = -self.critic.q1_forward(replay_data.observations, safe_actions).mean()
                 if self.use_per_sample_loss:

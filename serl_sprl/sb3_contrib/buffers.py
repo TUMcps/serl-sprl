@@ -44,6 +44,8 @@ class ReplayBufferSamplesLoss(NamedTuple):
     proj_losses: th.Tensor
     states: th.Tensor
     next_states: th.Tensor
+    safe_action_set_centers: th.Tensor
+    safe_action_set_generators: th.Tensor
 
 
 class RolloutBufferSafe(BaseBuffer):
@@ -338,6 +340,8 @@ class ReplayBufferSafe(BaseBuffer):
     rewards: np.ndarray
     dones: np.ndarray
     timeouts: np.ndarray
+    safe_action_set_centers: np.ndarray
+    safe_action_set_generators: np.ndarray
     _dtype: np.float32
 
     def __init__(
@@ -454,7 +458,7 @@ class ReplayBufferSafe(BaseBuffer):
             self.full = True
             self.pos = 0
 
-    def sample(self, batch_size: int, env: Optional[VecNormalize] = None) -> ReplayBufferSamplesSafe:
+    def sample(self, batch_size: int, env: Optional[VecNormalize] = None) -> ReplayBufferSamplesLoss:
         """
         Sample elements from the replay buffer.
         Custom sampling when using memory efficient variant,
@@ -594,6 +598,12 @@ class ReplayBufferProjLoss(BaseBuffer):
 
         self.proj_losses = np.zeros((self.buffer_size, self.n_envs), dtype=self._dtype)
 
+        # Storage for safe action sets (Zonotope centers and generators)
+        self.safe_action_set_centers = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=self._dtype)
+        self.safe_action_set_generators = np.zeros(
+            (self.buffer_size, self.n_envs, self.action_dim, self.action_dim), dtype=self._dtype
+        )
+
         self.rewards = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
         self.dones = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
         # Handle timeouts termination properly if needed
@@ -644,6 +654,8 @@ class ReplayBufferProjLoss(BaseBuffer):
         done: np.ndarray,
         proj_loss: Union[np.ndarray, th.Tensor],
         infos: List[Dict[str, Any]],
+        safe_action_set_center: Optional[np.ndarray] = None,
+        safe_action_set_generator: Optional[np.ndarray] = None,
     ) -> None:
         # Reshape needed when using multiple envs with discrete observations
         # as numpy cannot broadcast (n_discrete,) to (n_discrete, 1)
@@ -675,6 +687,12 @@ class ReplayBufferProjLoss(BaseBuffer):
         self.unsafe_actions[self.pos] = np.array(unsafe_action, dtype=self._dtype)
         self.rewards[self.pos] = np.array(reward, dtype=self._dtype)
         self.dones[self.pos] = np.array(done, dtype=self._dtype)
+
+        # Store safe action set if provided
+        if safe_action_set_center is not None:
+            self.safe_action_set_centers[self.pos] = safe_action_set_center
+        if safe_action_set_generator is not None:
+            self.safe_action_set_generators[self.pos] = safe_action_set_generator
 
         if self.handle_timeout_termination:
             self.timeouts[self.pos] = np.array(
@@ -737,6 +755,8 @@ class ReplayBufferProjLoss(BaseBuffer):
             self.proj_losses[batch_inds, env_indices],
             self.states[batch_inds, env_indices, :],
             next_states,
+            self.safe_action_set_centers[batch_inds, env_indices, :],
+            self.safe_action_set_generators[batch_inds, env_indices, :, :],
         )
         return ReplayBufferSamplesLoss(*tuple(map(self.to_torch, data)))
 
